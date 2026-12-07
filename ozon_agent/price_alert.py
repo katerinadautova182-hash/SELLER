@@ -254,10 +254,27 @@ def format_message(red: list[dict], yellow: list[dict], stats: dict, white: list
     return "\n".join(lines)
 
 
+def correction_summary(path: str | None) -> str | None:
+    """Summarize API acknowledgements, not buyer-price propagation."""
+    if not path:
+        return None
+    try:
+        rows = json.loads(Path(path).read_text(encoding="utf-8"))
+        if not isinstance(rows, list) or not all(isinstance(row, dict) and isinstance(row.get("api_updated"), bool) for row in rows):
+            raise ValueError("Invalid correction result format")
+    except (OSError, ValueError):
+        return "Автокоррекция: результат API не подтверждён (нет корректного файла результатов)."
+    accepted = sum(row["api_updated"] for row in rows)
+    return (f"Автокоррекция: API Ozon подтвердил {accepted} из {len(rows)} изменений; "
+            f"ошибок: {len(rows) - accepted}.\n"
+            "Ниже — повторная проверка цен покупателя.")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--snapshot", default="artifacts/ozon_catalog.json")
     ap.add_argument("--state", default=".state/last_price_alert.json")
+    ap.add_argument("--correction-results", default=None)
     args = ap.parse_args()
 
     rrp_map = load_rrp_map()
@@ -301,15 +318,18 @@ def main() -> None:
     scheduled_report = os.getenv("GITHUB_EVENT_NAME", "").strip() == "schedule"
     force_report = os.getenv("FORCE_RED_REPORT", "").strip().upper() == "YES"
 
-    if not scheduled_report and not force_report and fp == previous_fp:
+    correction = correction_summary(args.correction_results)
+    if not scheduled_report and not force_report and correction is None and fp == previous_fp:
         print(f"Price status unchanged (red={len(red)}; white={len(white)}); Telegram skipped.")
         return
 
     msg = format_message(red, yellow, stats, white)
+    if correction is not None:
+        msg = msg.replace("Ozon — контроль цен", "Ozon — контроль после автокоррекции\n" + correction, 1)
     send_telegram(msg)
     print(
         f"Sent price report: red={len(red)}; white={len(white)}; "
-        f"yellow={len(yellow)}; monitoring only, no prices changed."
+        f"yellow={len(yellow)}; " + (correction or "report step only; no API writes in this step.")
     )
 
 

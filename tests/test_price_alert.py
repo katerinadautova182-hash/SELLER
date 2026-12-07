@@ -71,3 +71,16 @@ def test_message_contains_white_section():
     msg=format_message([],[],{},white)
     assert "⚪ Аномально высокая цена: 1" in msg
     assert "A: 2 000 ₽" in msg
+
+
+def test_correction_summary_reports_actual_api_results(tmp_path):
+    import json
+    from ozon_agent.price_alert import correction_summary
+    path = tmp_path / "corrections.json"
+    assert correction_summary(None) is None
+    assert "не подтверждён" in correction_summary(str(path))
+    path.write_text(json.dumps([{"api_updated": True}, {"api_updated": False}]), encoding="utf-8")
+    assert "1 из 2" in correction_summary(str(path))
+    assert "ошибок: 1" in correction_summary(str(path))
+    path.write_text("[]", encoding="utf-8")
+    assert "0 из 0" in correction_summary(str(path))
