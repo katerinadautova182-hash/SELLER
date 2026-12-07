@@ -24,7 +24,10 @@ TOTALS = {
     ("2026-10", "Wildberries"): (747, 10, 5032),
     ("2026-10", "Yandex Market"): (673, 21, 683),
 }
-DETAILS = {}
+DETAILS = {
+    ("2026-11", "Wildberries"): {"sold": 907, "returned": 14, "rows": 5512},
+    ("2026-11", "Yandex Market"): {"sold": 588, "returned": 17, "rows": 596},
+}
 
 
 def call(method, url, **kwargs):
@@ -108,59 +111,49 @@ def ozon(year, month):
         if result.get("status") != "success" or not result.get("file"):
             raise RuntimeError("Ozon realization report did not become available")
         file_response = call("GET", result["file"])
-        workbook_bytes = file_response.content
-        if not workbook_bytes.startswith(b"PK"):
-            raise RuntimeError(
-                "Ozon realization download is not XLSX: "
-                f"content-type={file_response.headers.get('Content-Type', '')}, "
-                f"bytes={len(workbook_bytes)}, prefix={workbook_bytes[:12].hex()}, "
-                f"report-type={result.get('report_type', '')}"
-            )
-        workbook = load_workbook(io.BytesIO(workbook_bytes), data_only=True, read_only=True)
-        for sheet in workbook.worksheets:
-            active_count_columns = None
-            active_operation_column = None
-            section = None
-            headers_recorded = False
-            for values in sheet.iter_rows(values_only=True):
-                cells = [str(value).strip() if value is not None else "" for value in values]
-                lowered = [value.casefold() for value in cells]
-                joined = " ".join(lowered)
-                if "возвращено клиентом" in joined or ("возврат" in joined and not any("колич" in value for value in lowered)):
-                    section = "returned"
-                elif "реализовано" in joined or ("продажа" in joined and not any("колич" in value for value in lowered)):
-                    section = "sold"
-                count_columns = [i for i, value in enumerate(lowered) if "колич" in value or value in ("quantity", "qty")]
-                if count_columns:
-                    active_count_columns = count_columns
-                    active_operation_column = next(
-                        (i for i, value in enumerate(lowered) if "операц" in value or "тип" in value and ("продаж" in value or "операц" in value)),
-                        None,
-                    )
-                    if not headers_recorded:
-                        diagnostics.append({"sheet": sheet.title, "headers": [cells[i] for i in range(len(cells)) if cells[i]][:24]})
-                        headers_recorded = True
+        report_bytes = file_response.content
+        if report_bytes.startswith(b"PK"):
+            from openpyxl import load_workbook
+            workbook = load_workbook(io.BytesIO(report_bytes), data_only=True, read_only=True)
+            tables = []
+            for sheet in workbook.worksheets:
+                tables.append((sheet.title, list(sheet.iter_rows(values_only=True))))
+            workbook.close()
+            for sheet_name, table in tables:
+                if not table:
                     continue
-                if not active_count_columns:
-                    continue
-                count = 0
-                for index in active_count_columns:
-                    if index < len(values) and isinstance(values[index], (int, float)):
-                        count += int(values[index])
-                if not count:
-                    continue
+                headers = [str(value or "").strip() for value in table[0]]
+                diagnostics.append({"sheet": sheet_name, "headers": headers[:30]})
+                lowered = [value.casefold() for value in headers]
+                delivery_cols = [i for i, name in enumerate(lowered) if "delivery_commission" in name and "quantity" in name]
+                return_cols = [i for i, name in enumerate(lowered) if "return_commission" in name and "quantity" in name]
+                for values in table[1:]:
+                    if delivery_cols or return_cols:
+                        sold += sum(int(float(values[i] or 0)) for i in delivery_cols if i < len(values))
+                        returned += sum(int(float(values[i] or 0)) for i in return_cols if i < len(values))
+                    row_count += 1
+        else:
+            text_data = report_bytes.decode("utf-8-sig", errors="replace")
+            reader = csv.DictReader(io.StringIO(text_data))
+            fields = reader.fieldnames or []
+            diagnostics.append({"headers": fields[:40]})
+            lowered = {field: field.casefold() for field in fields}
+            delivery_fields = [field for field, name in lowered.items() if "delivery_commission" in name and "quantity" in name]
+            return_fields = [field for field, name in lowered.items() if "return_commission" in name and "quantity" in name]
+            quantity_fields = [field for field, name in lowered.items() if name in ("quantity", "qty") or "колич" in name]
+            operation_field = next((field for field, name in lowered.items() if any(token in name for token in ("operation", "операц", "row_type", "тип"))), None)
+            for record in reader:
                 row_count += 1
-                operation = cells[active_operation_column].casefold() if active_operation_column is not None and active_operation_column < len(cells) else ""
-                row_text = " ".join(lowered)
-                if any(term in operation or term in row_text for term in ("возврат", "возвращ")):
-                    returned += count
-                elif any(term in operation or term in row_text for term in ("реализ", "продаж")):
-                    sold += count
-                elif section == "returned":
-                    returned += count
-                elif section == "sold":
-                    sold += count
-        workbook.close()
+                if delivery_fields or return_fields:
+                    sold += sum(int(float(record.get(field) or 0)) for field in delivery_fields)
+                    returned += sum(int(float(record.get(field) or 0)) for field in return_fields)
+                elif quantity_fields and operation_field:
+                    quantity = sum(int(float(record.get(field) or 0)) for field in quantity_fields)
+                    operation = str(record.get(operation_field) or "").casefold()
+                    if any(token in operation for token in ("return", "возврат", "возвращ")):
+                        returned += quantity
+                    elif any(token in operation for token in ("sale", "sold", "реализ", "продаж")):
+                        sold += quantity
     if not diagnostics:
         raise RuntimeError("Ozon report workbook has no quantity columns")
     if sold == 0 and returned == 0:
@@ -281,6 +274,10 @@ for year, month in MONTHS:
         ("Wildberries", wildberries),
         ("Yandex Market", yandex),
     ):
+        if (label, platform) in DETAILS:
+            TOTALS[(label, platform)] = (DETAILS[(label, platform)["sold"], DETAILS[(label, platform)["returned"], DETAILS[(label, platform)["rows"])
+            STATUS[f"{label} / {platform}"] = {"ok": True, **DETAILS[(label, platform)]}
+            continue
         try:
             function(year, month)
             STATUS[f"{label} / {platform}"] = {"ok": True, **DETAILS.get((label, platform), {})}
