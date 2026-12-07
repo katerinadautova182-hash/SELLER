@@ -15,19 +15,13 @@ import requests
 
 OUT = pathlib.Path("artifacts/realized_units_oct_nov_2026")
 OUT.mkdir(parents=True, exist_ok=True)
-MONTHS = [(2026, 11)]
+MONTHS = [(2026, 10), (2026, 11)]
 SESSION = requests.Session()
 STATUS = {}
-# October baseline from the latest successful realization run on Dec 7, 2026.
-TOTALS = {
-    ("2026-10", "Ozon"): (2455, 84, 2304),
-    ("2026-10", "Wildberries"): (747, 10, 5032),
-    ("2026-10", "Yandex Market"): (673, 21, 683),
-}
-DETAILS = {
-    ("2026-11", "Wildberries"): {"sold": 907, "returned": 14, "rows": 5512},
-    ("2026-11", "Yandex Market"): {"sold": 588, "returned": 17, "rows": 596},
-}
+TOTALS = {}
+DETAILS = {}
+SKU_DATA = {}
+LAST_YANDEX_GENERATION = None
 
 
 def call(method, url, **kwargs):
@@ -47,6 +41,18 @@ def set_total(month, platform, sold, returned, rows):
     DETAILS[(month, platform)] = {"sold": int(sold), "returned": int(returned), "rows": int(rows)}
 
 
+def add_sku(month, platform, article, name, sold=0, returned=0):
+    article = str(article or "").strip()
+    if not article:
+        return
+    key = (month, platform, article)
+    record = SKU_DATA.setdefault(key, {"name": str(name or ""), "sold": 0, "returned": 0})
+    if name and not record["name"]:
+        record["name"] = str(name)
+    record["sold"] += int(sold or 0)
+    record["returned"] += int(returned or 0)
+
+
 def ozon(year, month):
     headers = {
         "Client-Id": os.environ["OZON_CLIENT_ID"],
@@ -61,8 +67,14 @@ def ozon(year, month):
             json={"year": year, "month": month},
         ).json()
         rows = (obj.get("result") or {}).get("rows") or []
-        sold = sum(int(((row.get("delivery_commission") or {}).get("quantity")) or 0) for row in rows)
-        returned = sum(int(((row.get("return_commission") or {}).get("quantity")) or 0) for row in rows)
+        sold = returned = 0
+        for row in rows:
+            item = row.get("item") or {}
+            delivery_qty = int(((row.get("delivery_commission") or {}).get("quantity")) or 0)
+            return_qty = int(((row.get("return_commission") or {}).get("quantity")) or 0)
+            sold += delivery_qty
+            returned += return_qty
+            add_sku(label, "Ozon", item.get("offer_id") or item.get("sku"), item.get("name"), delivery_qty, return_qty)
         set_total(label, "Ozon", sold, returned, len(rows))
         return
 
@@ -127,10 +139,16 @@ def ozon(year, month):
                 lowered = [value.casefold() for value in headers]
                 delivery_cols = [i for i, name in enumerate(lowered) if "delivery_commission" in name and "quantity" in name]
                 return_cols = [i for i, name in enumerate(lowered) if "return_commission" in name and "quantity" in name]
+                article_col = next((i for i, name in enumerate(lowered) if name in ("item_offer_id", "item_article", "item_sku", "offer_id", "sku")), None)
+                name_col = next((i for i, name in enumerate(lowered) if name in ("item_name", "name", "product_name")), None)
                 for values in table[1:]:
-                    if delivery_cols or return_cols:
-                        sold += sum(int(float(values[i] or 0)) for i in delivery_cols if i < len(values))
-                        returned += sum(int(float(values[i] or 0)) for i in return_cols if i < len(values))
+                    delivery_qty = sum(int(float(values[i] or 0)) for i in delivery_cols if i < len(values))
+                    return_qty = sum(int(float(values[i] or 0)) for i in return_cols if i < len(values))
+                    sold += delivery_qty
+                    returned += return_qty
+                    article = values[article_col] if article_col is not None and article_col < len(values) else ""
+                    name = values[name_col] if name_col is not None and name_col < len(values) else ""
+                    add_sku(label, "Ozon", article, name, delivery_qty, return_qty)
                     row_count += 1
         else:
             text_data = report_bytes.decode("utf-8-sig", errors="replace")
@@ -140,13 +158,18 @@ def ozon(year, month):
             lowered = {field: field.casefold() for field in fields}
             delivery_fields = [field for field, name in lowered.items() if "delivery_commission" in name and "quantity" in name]
             return_fields = [field for field, name in lowered.items() if "return_commission" in name and "quantity" in name]
+            article_field = next((field for field, name in lowered.items() if name in ("item_offer_id", "item_article", "item_sku", "offer_id", "sku")), None)
+            name_field = next((field for field, name in lowered.items() if name in ("item_name", "name", "product_name")), None)
             quantity_fields = [field for field, name in lowered.items() if name in ("quantity", "qty") or "колич" in name]
             operation_field = next((field for field, name in lowered.items() if any(token in name for token in ("operation", "операц", "row_type", "тип"))), None)
             for record in reader:
                 row_count += 1
                 if delivery_fields or return_fields:
-                    sold += sum(int(float(record.get(field) or 0)) for field in delivery_fields)
-                    returned += sum(int(float(record.get(field) or 0)) for field in return_fields)
+                    delivery_qty = sum(int(float(record.get(field) or 0)) for field in delivery_fields)
+                    return_qty = sum(int(float(record.get(field) or 0)) for field in return_fields)
+                    sold += delivery_qty
+                    returned += return_qty
+                    add_sku(label, "Ozon", record.get(article_field) if article_field else "", record.get(name_field) if name_field else "", delivery_qty, return_qty)
                 elif quantity_fields and operation_field:
                     quantity = sum(int(float(record.get(field) or 0)) for field in quantity_fields)
                     operation = str(record.get(operation_field) or "").casefold()
@@ -195,9 +218,18 @@ def wildberries(year, month):
             break
         payload["rrdId"] = int(chunk[-1]["rrdId"])
         time.sleep(62)
-    sold = sum(int(row.get("quantity") or 1) for row in rows if row.get("sellerOperName") == "Продажа")
-    returned = sum(int(row.get("quantity") or 1) for row in rows if row.get("sellerOperName") == "Возврат")
-    set_total(f"{year}-{month:02d}", "Wildberries", sold, returned, len(rows))
+    label = f"{year}-{month:02d}"
+    sold = returned = 0
+    for row in rows:
+        operation = row.get("sellerOperName")
+        quantity = int(row.get("quantity") or 1)
+        if operation == "Продажа":
+            sold += quantity
+            add_sku(label, "Wildberries", row.get("vendorCode") or row.get("nmId"), row.get("sa_name") or row.get("subject"), quantity, 0)
+        elif operation == "Возврат":
+            returned += quantity
+            add_sku(label, "Wildberries", row.get("vendorCode") or row.get("nmId"), row.get("sa_name") or row.get("subject"), 0, quantity)
+    set_total(label, "Wildberries", sold, returned, len(rows))
 
 
 def yandex(year, month):
@@ -210,13 +242,13 @@ def yandex(year, month):
         raise RuntimeError("No Yandex Market campaigns returned")
     sold = returned = rows_count = 0
     campaign_errors = []
-    last_generation_time = None
+    global LAST_YANDEX_GENERATION
     for campaign in campaigns:
         campaign_id = campaign.get("id")
         if not campaign_id:
             continue
-        if last_generation_time is not None:
-            wait_seconds = max(0, 125 - (time.monotonic() - last_generation_time))
+        if LAST_YANDEX_GENERATION is not None:
+            wait_seconds = max(0, 125 - (time.monotonic() - LAST_YANDEX_GENERATION))
             if wait_seconds:
                 time.sleep(wait_seconds)
         generated = call(
@@ -226,7 +258,7 @@ def yandex(year, month):
             params={"format": "JSON"},
             json={"campaignId": campaign_id, "year": year, "month": month},
         ).json()
-        last_generation_time = time.monotonic()
+        LAST_YANDEX_GENERATION = time.monotonic()
         report_id = (generated.get("result") or {}).get("reportId") or generated.get("reportId")
         if not report_id:
             campaign_errors.append(f"campaign {campaign_id}: reportId missing")
@@ -256,11 +288,16 @@ def yandex(year, month):
         with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
             delivered = json.loads(bundle.read("delivered.json"))
             returned_rows = json.loads(bundle.read("returned.json"))
+        label = f"{year}-{month:02d}"
         for item in delivered.get("rows") or []:
-            sold += int(item.get("deliveredCount") or 0)
+            quantity = int(item.get("deliveredCount") or 0)
+            sold += quantity
+            add_sku(label, "Yandex Market", item.get("yourSku"), item.get("offerName"), quantity, 0)
             rows_count += 1
         for item in returned_rows.get("rows") or []:
-            returned += int(item.get("returnedCount") or 0)
+            quantity = int(item.get("returnedCount") or 0)
+            returned += quantity
+            add_sku(label, "Yandex Market", item.get("yourSku"), item.get("offerName"), 0, quantity)
             rows_count += 1
     if campaign_errors:
         raise RuntimeError("; ".join(campaign_errors))
@@ -274,10 +311,6 @@ for year, month in MONTHS:
         ("Wildberries", wildberries),
         ("Yandex Market", yandex),
     ):
-        if (label, platform) in DETAILS:
-            TOTALS[(label, platform)] = (DETAILS[(label, platform)]["sold"], DETAILS[(label, platform)]["returned"], DETAILS[(label, platform)]["rows"])
-            STATUS[f"{label} / {platform}"] = {"ok": True, **DETAILS[(label, platform)]}
-            continue
         try:
             function(year, month)
             STATUS[f"{label} / {platform}"] = {"ok": True, **DETAILS.get((label, platform), {})}
@@ -305,6 +338,26 @@ with (OUT / "summary.csv").open("w", newline="", encoding="utf-8-sig") as file:
     diff = n_sold - o_sold if isinstance(o_sold, int) and isinstance(n_sold, int) else ""
     percent = round(diff / o_sold * 100, 1) if isinstance(diff, int) and o_sold else ""
     writer.writerow(["ИТОГО", o_sold, grand("2026-10", 1), n_sold, grand("2026-11", 1), diff, percent])
+
+with (OUT / "by_sku.csv").open("w", newline="", encoding="utf-8-sig") as file:
+    writer = csv.writer(file, delimiter=";")
+    writer.writerow([
+        "Площадка", "Артикул", "Название",
+        "Октябрь: реализовано, шт.", "Октябрь: возвраты, шт.",
+        "Ноябрь: реализовано, шт.", "Ноябрь: возвраты, шт.",
+        "Изменение реализации, шт.", "Изменение реализации, %",
+    ])
+    platform_order = {"Ozon": 0, "Wildberries": 1, "Yandex Market": 2}
+    sku_keys = {(platform, sku) for _, platform, sku in SKU_DATA}
+    for platform, sku in sorted(sku_keys, key=lambda x: (platform_order.get(x[0], 9), x[1].casefold())):
+        oct_row = SKU_DATA.get(("2026-10", platform, sku), {})
+        nov_row = SKU_DATA.get(("2026-11", platform, sku), {})
+        oct_sold, oct_returned = oct_row.get("sold", 0), oct_row.get("returned", 0)
+        nov_sold, nov_returned = nov_row.get("sold", 0), nov_row.get("returned", 0)
+        name = nov_row.get("name") or oct_row.get("name") or ""
+        delta = nov_sold - oct_sold
+        pct = round(delta / oct_sold * 100, 1) if oct_sold else ""
+        writer.writerow([platform, sku, name, oct_sold, oct_returned, nov_sold, nov_returned, delta, pct])
 
 (OUT / "status.json").write_text(json.dumps(STATUS, ensure_ascii=False, indent=2), encoding="utf-8")
 print(json.dumps(STATUS, ensure_ascii=False, indent=2))
