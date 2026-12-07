@@ -20,6 +20,7 @@ from statistics import median
 
 from .business_rules import is_clearance_sku, canonical_sku, manual_rrp, box_rule
 from .catalog import normalize_sku
+from .december_jrl_rrp import with_december_jrl_rrp
 from .promo_policy import effective_rrp
 from .pricing_policy import target_band, price_band_deviation
 from .telegram import send_telegram
@@ -34,7 +35,7 @@ def load_rrp_map() -> dict[str, float]:
         return {}
     decoded = base64.b64decode(raw).decode("utf-8")
     source = json.loads(decoded)
-    return {normalize_sku(k): float(v) for k, v in source.items() if v not in (None, "")}
+    return with_december_jrl_rrp({normalize_sku(k): float(v) for k, v in source.items() if v not in (None, "")})
 
 
 def collect_violations(snapshot: dict, rrp_map: dict[str, float]) -> tuple[list[dict], list[dict], dict]:

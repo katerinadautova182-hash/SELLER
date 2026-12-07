@@ -28,6 +28,7 @@ from ozon_agent.business_rules import (
     manual_rrp,
 )
 from ozon_agent.catalog import normalize_sku
+from ozon_agent.december_jrl_rrp import with_december_jrl_rrp
 from ozon_agent.telegram import send_telegram
 from ozon_agent.promo_policy import effective_rrp
 from ozon_agent.pricing_policy import target_band, price_band_deviation, TARGET_TOLERANCE_RUB
@@ -62,11 +63,11 @@ def load_rrp() -> dict[str, float]:
     source = json.loads(base64.b64decode(raw).decode("utf-8"))
     if not isinstance(source, dict):
         raise ValueError("RRP_MAP_B64 must encode a JSON dictionary")
-    return {
+    return with_december_jrl_rrp({
         normalize_sku(k): float(v)
         for k, v in source.items()
         if v not in (None, "")
-    }
+    })
 
 
 def resolve_regular_rrp(offer_id: str, rrp_map: dict[str, float]) -> tuple[float | None, str]:
