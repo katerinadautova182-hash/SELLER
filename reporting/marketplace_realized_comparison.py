@@ -15,10 +15,15 @@ import requests
 
 OUT = pathlib.Path("artifacts/realized_units_oct_nov_2026")
 OUT.mkdir(parents=True, exist_ok=True)
-MONTHS = [(2026, 10), (2026, 11)]
+MONTHS = [(2026, 11)]
 SESSION = requests.Session()
 STATUS = {}
-TOTALS = {}
+# October baseline from the latest successful realization run on Dec 7, 2026.
+TOTALS = {
+    ("2026-10", "Ozon"): (2455, 84, 2304),
+    ("2026-10", "Wildberries"): (747, 10, 5032),
+    ("2026-10", "Yandex Market"): (673, 21, 683),
+}
 DETAILS = {}
 
 
@@ -102,7 +107,15 @@ def ozon(year, month):
         result = (info or {}).get("result") or {}
         if result.get("status") != "success" or not result.get("file"):
             raise RuntimeError("Ozon realization report did not become available")
-        workbook_bytes = call("GET", result["file"]).content
+        file_response = call("GET", result["file"])
+        workbook_bytes = file_response.content
+        if not workbook_bytes.startswith(b"PK"):
+            raise RuntimeError(
+                "Ozon realization download is not XLSX: "
+                f"content-type={file_response.headers.get('Content-Type', '')}, "
+                f"bytes={len(workbook_bytes)}, prefix={workbook_bytes[:12].hex()}, "
+                f"report-type={result.get('report_type', '')}"
+            )
         workbook = load_workbook(io.BytesIO(workbook_bytes), data_only=True, read_only=True)
         for sheet in workbook.worksheets:
             active_count_columns = None
