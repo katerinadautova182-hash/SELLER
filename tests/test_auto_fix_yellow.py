@@ -36,3 +36,20 @@ def test_plans_only_yellow_and_raises_seller_price_3_percent():
     assert planned[0]["offer_id"] == "MS701"
     assert planned[0]["seller_price_before"] == 200.0
     assert planned[0]["seller_price_after"] == 206.0
+
+
+def test_706_owner_price_overrides_stale_private_map():
+    from ozon_agent.price_alert import collect_violations
+
+    offers = ("706 GRAY", "706 MAROON")
+    snapshot = {"items": [
+        {"offer_id": sku, "eligibility": "ELIGIBLE",
+         "customer_price_verified": True, "customer_price": 9700.0,
+         "current_price": 13000.0, "ozon_min_price": 0.0}
+        for sku in offers
+    ]}
+    stale = {"706GRAY": 11900.0, "706MAROON": 11900.0}
+    red, yellow, _ = collect_violations(snapshot, stale)
+    assert not red
+    assert {row["offer_id"] for row in yellow} == set(offers)
+    assert all(row["rrp"] == 9600.0 for row in yellow)

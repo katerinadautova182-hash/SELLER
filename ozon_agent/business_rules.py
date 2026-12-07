@@ -67,6 +67,9 @@ def bundle_components(offer_id: str | None):
 
 # Confirmed manual RRP values that are not present in the current price list.
 MANUAL_RRP_OVERRIDES = {
+    # Owner-confirmed Mark Shmidt Hyper Flow retail price, 2026-12-07.
+    normalize_sku("706 GRAY"): 9600.0,
+    normalize_sku("706 MAROON"): 9600.0,
     normalize_sku("PET GROOMING KIT"): 18700.0,
     normalize_sku("403"): 4511.0,
     normalize_sku("403 brown"): 4511.0,

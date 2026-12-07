@@ -28,3 +28,10 @@ def test_remaining_red_and_yellow():
     lines,remaining=report_lines([],[],rows,[],{})
     assert len(remaining)==2
     assert any("Ниже РРЦ" in line for line in lines)
+
+
+def test_706_owner_price_overrides_stale_private_map():
+    from yandex_agent.price_check import resolve_regular_rrp
+    stale = {"706GRAY": 11900.0, "706MAROON": 11900.0}
+    for sku in ("706 GRAY", "706 MAROON"):
+        assert resolve_regular_rrp(sku, stale) == (9600.0, "manual")
