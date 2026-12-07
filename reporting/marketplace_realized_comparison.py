@@ -19,6 +19,7 @@ MONTHS = [(2026, 10), (2026, 11)]
 SESSION = requests.Session()
 STATUS = {}
 TOTALS = {}
+DETAILS = {}
 
 
 def call(method, url, **kwargs):
@@ -35,6 +36,7 @@ def call(method, url, **kwargs):
 
 def set_total(month, platform, sold, returned, rows):
     TOTALS[(month, platform)] = (int(sold), int(returned), int(rows))
+    DETAILS[(month, platform)] = {"sold": int(sold), "returned": int(returned), "rows": int(rows)}
 
 
 def ozon(year, month):
@@ -42,17 +44,118 @@ def ozon(year, month):
         "Client-Id": os.environ["OZON_CLIENT_ID"],
         "Api-Key": os.environ["OZON_API_KEY"],
     }
-    obj = call(
-        "POST",
-        "https://api-seller.ozon.ru/v2/finance/realization",
-        headers=headers,
-        json={"year": year, "month": month},
-    ).json()
-    rows = (obj.get("result") or {}).get("rows") or []
-    sold = sum(int(((row.get("delivery_commission") or {}).get("quantity")) or 0) for row in rows)
-    returned = sum(int(((row.get("return_commission") or {}).get("quantity")) or 0) for row in rows)
-    set_total(f"{year}-{month:02d}", "Ozon", sold, returned, len(rows))
+    label = f"{year}-{month:02d}"
+    if month < 11:
+        obj = call(
+            "POST",
+            "https://api-seller.ozon.ru/v2/finance/realization",
+            headers=headers,
+            json={"year": year, "month": month},
+        ).json()
+        rows = (obj.get("result") or {}).get("rows") or []
+        sold = sum(int(((row.get("delivery_commission") or {}).get("quantity")) or 0) for row in rows)
+        returned = sum(int(((row.get("return_commission") or {}).get("quantity")) or 0) for row in rows)
+        set_total(label, "Ozon", sold, returned, len(rows))
+        return
 
+    report_list = call(
+        "POST",
+        "https://api-seller.ozon.ru/v1/report/finance/realization/list",
+        headers=headers,
+        json={"from": f"{year}-{month:02d}-01", "to": f"{year}-{month:02d}-{calendar.monthrange(year, month)[1]:02d}"},
+    ).json()
+    reports = (report_list.get("result") or {}).get("reports") or report_list.get("reports") or []
+    if not reports:
+        raise RuntimeError("Ozon returned no realization report numbers for November")
+
+    from openpyxl import load_workbook
+
+    sold = returned = row_count = 0
+    diagnostics = []
+    for report in reports:
+        number = report.get("number")
+        if not number:
+            continue
+        generated = call(
+            "POST",
+            "https://api-seller.ozon.ru/v1/report/finance/realization/number/create",
+            headers=headers,
+            json={"number": str(number)},
+        ).json()
+        code = (generated.get("result") or {}).get("code") or generated.get("code")
+        if not code:
+            raise RuntimeError("Ozon did not return a report identifier")
+        info = None
+        for _ in range(30):
+            info = call(
+                "POST",
+                "https://api-seller.ozon.ru/v1/report/info",
+                headers=headers,
+                json={"code": code},
+            ).json()
+            result = info.get("result") or {}
+            if result.get("status") == "success":
+                break
+            if result.get("error"):
+                raise RuntimeError("Ozon report generation failed")
+            time.sleep(10)
+        result = (info or {}).get("result") or {}
+        if result.get("status") != "success" or not result.get("file"):
+            raise RuntimeError("Ozon realization report did not become available")
+        workbook_bytes = call("GET", result["file"]).content
+        workbook = load_workbook(io.BytesIO(workbook_bytes), data_only=True, read_only=True)
+        for sheet in workbook.worksheets:
+            active_count_columns = None
+            active_operation_column = None
+            section = None
+            headers_recorded = False
+            for values in sheet.iter_rows(values_only=True):
+                cells = [str(value).strip() if value is not None else "" for value in values]
+                lowered = [value.casefold() for value in cells]
+                joined = " ".join(lowered)
+                if "возвращено клиентом" in joined or ("возврат" in joined and not any("колич" in value for value in lowered)):
+                    section = "returned"
+                elif "реализовано" in joined or ("продажа" in joined and not any("колич" in value for value in lowered)):
+                    section = "sold"
+                count_columns = [i for i, value in enumerate(lowered) if "колич" in value or value in ("quantity", "qty")]
+                if count_columns:
+                    active_count_columns = count_columns
+                    active_operation_column = next(
+                        (i for i, value in enumerate(lowered) if "операц" in value or "тип" in value and ("продаж" in value or "операц" in value)),
+                        None,
+                    )
+                    if not headers_recorded:
+                        diagnostics.append({"sheet": sheet.title, "headers": [cells[i] for i in range(len(cells)) if cells[i]][:24]})
+                        headers_recorded = True
+                    continue
+                if not active_count_columns:
+                    continue
+                count = 0
+                for index in active_count_columns:
+                    if index < len(values) and isinstance(values[index], (int, float)):
+                        count += int(values[index])
+                if not count:
+                    continue
+                row_count += 1
+                operation = cells[active_operation_column].casefold() if active_operation_column is not None and active_operation_column < len(cells) else ""
+                row_text = " ".join(lowered)
+                if any(term in operation or term in row_text for term in ("возврат", "возвращ")):
+                    returned += count
+                elif any(term in operation or term in row_text for term in ("реализ", "продаж")):
+                    sold += count
+                elif section == "returned":
+                    returned += count
+                elif section == "sold":
+                    sold += count
+        workbook.close()
+    if not diagnostics:
+        raise RuntimeError("Ozon report workbook has no quantity columns")
+    if sold == 0 and returned == 0:
+        STATUS[f"{label} / Ozon"] = {"ok": False, "error": "No unit counts could be classified", "headers": diagnostics}
+        raise RuntimeError("Ozon report quantity rows could not be classified")
+    set_total(label, "Ozon", sold, returned, row_count)
+    DETAILS[(label, "Ozon")]["report_numbers"] = len(reports)
+    DETAILS[(label, "Ozon")]["quantity_headers"] = diagnostics
 
 def wildberries(year, month):
     token = os.getenv("WB_FINANCE_API_KEY") or os.getenv("WB_API_KEY")
@@ -167,7 +270,7 @@ for year, month in MONTHS:
     ):
         try:
             function(year, month)
-            STATUS[f"{label} / {platform}"] = {"ok": True}
+            STATUS[f"{label} / {platform}"] = {"ok": True, **DETAILS.get((label, platform), {})}
         except Exception as exc:
             STATUS[f"{label} / {platform}"] = {"ok": False, "error": str(exc)}
 
