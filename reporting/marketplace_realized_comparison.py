@@ -225,10 +225,10 @@ def wildberries(year, month):
         quantity = int(row.get("quantity") or 1)
         if operation == "Продажа":
             sold += quantity
-            add_sku(label, "Wildberries", row.get("vendorCode") or row.get("nmId"), row.get("sa_name") or row.get("subject"), quantity, 0)
+            add_sku(label, "Wildberries", row.get("sa_name") or row.get("vendorCode") or row.get("supplierArticle") or row.get("nmId"), row.get("subject") or row.get("brand"), quantity, 0)
         elif operation == "Возврат":
             returned += quantity
-            add_sku(label, "Wildberries", row.get("vendorCode") or row.get("nmId"), row.get("sa_name") or row.get("subject"), 0, quantity)
+            add_sku(label, "Wildberries", row.get("sa_name") or row.get("vendorCode") or row.get("supplierArticle") or row.get("nmId"), row.get("subject") or row.get("brand"), 0, quantity)
     set_total(label, "Wildberries", sold, returned, len(rows))
 
 
@@ -363,3 +363,4 @@ with (OUT / "by_sku.csv").open("w", newline="", encoding="utf-8-sig") as file:
 print(json.dumps(STATUS, ensure_ascii=False, indent=2))
 if not all(entry.get("ok") for entry in STATUS.values()):
     sys.exit(1)
+
