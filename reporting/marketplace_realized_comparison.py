@@ -158,7 +158,7 @@ def ozon(year, month):
         raise RuntimeError("Ozon report workbook has no quantity columns")
     if sold == 0 and returned == 0:
         STATUS[f"{label} / Ozon"] = {"ok": False, "error": "No unit counts could be classified", "headers": diagnostics}
-        raise RuntimeError("Ozon report quantity rows could not be classified")
+        raise RuntimeError("Ozon quantity fields not recognized; headers=" + json.dumps(diagnostics, ensure_ascii=False))
     set_total(label, "Ozon", sold, returned, row_count)
     DETAILS[(label, "Ozon")]["report_numbers"] = len(reports)
     DETAILS[(label, "Ozon")]["quantity_headers"] = diagnostics
@@ -275,7 +275,7 @@ for year, month in MONTHS:
         ("Yandex Market", yandex),
     ):
         if (label, platform) in DETAILS:
-            TOTALS[(label, platform)] = (DETAILS[(label, platform)["sold"], DETAILS[(label, platform)["returned"], DETAILS[(label, platform)["rows"])
+            TOTALS[(label, platform)] = (DETAILS[(label, platform)]["sold"], DETAILS[(label, platform)]["returned"], DETAILS[(label, platform)]["rows"])
             STATUS[f"{label} / {platform}"] = {"ok": True, **DETAILS[(label, platform)]}
             continue
         try:
