@@ -38,3 +38,12 @@ def test_both_marketplace_loaders(monkeypatch):
         assert resolve_rrp("706 GRAY", loaded)[0] == 9600.0
     monkeypatch.delenv("RRP_MAP_B64")
     assert load_rrp_map() == load_rrp() == {}
+
+
+def test_di2025_colour_family_owner_override():
+    for sku in ("DI2025", "DI2025B", "DI2025Y", "DI2025H", "DI2025O", "DI2025B-1"):
+        assert manual_rrp(sku) == 35080
+        assert resolve_rrp(sku, {normalize_sku(sku): 35700})[0] == 35080
+    assert manual_rrp("2025CB") is None
+    assert manual_rrp("DI2025B2") is None
+    assert JRL_RRP_2026_12_02["DI2025B"] == JRL_RRP_2026_12_02["DI2025Y"] == 35080

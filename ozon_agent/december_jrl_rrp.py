@@ -4,6 +4,7 @@ Sources: JRL_Техника_РРЦ_02.12.2026.xlsx (74 equipment positions);
 JRL_pro_RRC_2026-12-04.xlsx, matched price-list SKUs only, based on
 JRL_RRC_02-12-2026.xlsx. No old/unconfirmed prices or private data.
 Only Ozon and Yandex loaders use this overlay.
+Owner correction on 2026-12-07: DI2025 colour variants = 35,080 RUB.
 """
 from .catalog import normalize_sku
 
@@ -58,7 +59,7 @@ JRL_RRP_2026_12_02 = {
     "CY2025LW": 14144.0,
     "CY2025LY": 14144.0,
     "CYCLONE 3800": 6045.0,
-    "DI2025B": 35700.0,
+    "DI2025B": 35080.0,
     "DI2025Y": 35080.0,
     "E4015": 3007.0,
     "F428": 9035.0,

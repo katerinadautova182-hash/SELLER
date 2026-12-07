@@ -90,7 +90,7 @@ ACCESSORY_WORDS = re.compile(
     re.I,
 )
 MAIN_MACHINE_CODE = re.compile(
-    r"^(?:2020C|2020T|2025C|2025T|3000C|FR10|SH2301|GH2024|ONYX2024|2020C2020T)"
+    r"^(?:2020C|2020T|2025C|2025T|3000C|FR10|SH2301|DI2025|GH2024|ONYX2024|2020C2020T)"
 )
 BUNDLE_CODES = ("GH2024", "ONYX2024", "2020C2020T")
 
@@ -98,7 +98,7 @@ BUNDLE_CODES = ("GH2024", "ONYX2024", "2020C2020T")
 # RRPs for replacement foils, blades, combs, brushes and accessories must be ignored.
 EQUIPMENT_CODE = re.compile(
     r"^(?:2020[CT][A-Z0-9]*|2025[CT][A-Z0-9]*|3000C[A-Z0-9]*|"
-    r"FR10(?:90|40|50)|SH2301(?:W)?|GH2024[0-9]*|ONYX2024|"
+    r"FR10(?:90|40|50)|SH2301(?:W)?|DI2025(?:[A-Z]|B1)?|GH2024[0-9]*|ONYX2024|"
     r"FP(?:2401|2020L)[A-Z0-9]*|JRLBA22020L|"
     r"CY2025L[A-Z]*|CYCLONE3800|PHANTOM3300A|FEATHER3660[A-Z]*|"
     r"JPA[0-9A-Z]*|Q4[0-9A-Z]*|F428D?)$"
@@ -134,7 +134,7 @@ def is_equipment_title(title: str) -> bool:
         return False
     # Some catalogue cards list a model instead of a generic equipment name.
     return bool(DEVICE_TITLE.search(text) or re.search(
-        r"(?i)(?:\bJRL\b.*\b(?:2020[CT]|2025[CT]|3000C|FR10[459]0|FP2401|CY2025L|SH2301)|\bFF(?:2020[CT]|2025[CT]))", text
+        r"(?i)(?:\bJRL\b.*\b(?:2020[CT]|2025[CT]|3000C|FR10[459]0|FP2401|CY2025L|SH2301|DI2025)|\bFF(?:2020[CT]|2025[CT]))", text
     ))
 
 
@@ -220,6 +220,14 @@ def match_sku(name: str, rrp: dict[str, dict]) -> dict | None:
         chunks = re.findall(r"[A-Z0-9]+", normalized_sku)
         return r"[-\s_/]*".join(re.escape(part) for part in chunks)
 
+    # DI2025 is an explicit ordinary clipper + trimmer kit; all colour letters
+    # share the verified family RRP. Never infer it from a generic Diamante title.
+    kit = re.search(r"(?<![A-Z0-9])DI2025(?:[-_ ]?[A-Z](?:-1)?)?(?![-A-Z0-9])", normalized)
+    if kit and re.fullmatch(r"DI2025(?:[A-Z]|B1)?", clean_code(kit.group(0))):
+        reference = rrp.get("DI2025B") or rrp.get("DI2025Y")
+        if reference and is_compatible(original, kit.group(0)):
+            code = clean_code(kit.group(0))
+            return {"sku": rrp.get(code, {}).get("sku", code), "rrp": reference["rrp"]}
     is_bundle = bool(BUNDLE.search(original))
     for sku in sorted(rrp, key=len, reverse=True):
         item = rrp[sku]

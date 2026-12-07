@@ -333,3 +333,12 @@ def test_jrl_pro_onyx_trimmer_blade_is_not_reported_as_trimmer():
     rows, _ = extract(html, blade_url, load_rrp())
     assert not any(r.get("status") == "MATCHED" and r.get("sku") == "2020T" for r in rows)
     assert url_compatible("https://jrl-pro.ru/product/trimmer-jrl-freshfade-2020t-b.html", "2020T-B")
+
+
+def test_di2025_all_colour_kits_share_owner_rrp():
+    actual = load_rrp()
+    assert actual["DI2025B"]["rrp"] == actual["DI2025Y"]["rrp"] == 35080
+    for sku in ("DI2025B", "DI2025Y", "DI2025H", "DI2025B-1"):
+        row = match_sku(f"Комплект машинка и триммер JRL Diamante {sku}", actual)
+        assert row and row["rrp"] == 35080
+    assert match_sku("Ножевой блок для машинки JRL DI2025B", actual) is None

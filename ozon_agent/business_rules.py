@@ -1,5 +1,6 @@
 """Business-specific SKU exceptions and manual overrides."""
 from __future__ import annotations
+import re
 from .catalog import normalize_sku
 
 # Confirmed marketplace aliases -> canonical reference SKU.
@@ -86,4 +87,9 @@ MANUAL_RRP_OVERRIDES = {
 
 
 def manual_rrp(offer_id: str | None) -> float | None:
-    return MANUAL_RRP_OVERRIDES.get(normalize_sku(offer_id))
+    key = normalize_sku(offer_id)
+    # Owner-confirmed: DI2025 kits differ only by their trailing colour letter.
+    # B-1 is the verified ordinary black-kit alias, not a separate edition.
+    if re.fullmatch(r"DI2025[A-Z]?", key) or key == "DI2025B1":
+        return 35080.0
+    return MANUAL_RRP_OVERRIDES.get(key)
