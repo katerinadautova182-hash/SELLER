@@ -101,10 +101,15 @@ def yandex(year, month):
         raise RuntimeError("No Yandex Market campaigns returned")
     sold = returned = rows_count = 0
     campaign_errors = []
+    last_generation_time = None
     for campaign in campaigns:
         campaign_id = campaign.get("id")
         if not campaign_id:
             continue
+        if last_generation_time is not None:
+            wait_seconds = max(0, 125 - (time.monotonic() - last_generation_time))
+            if wait_seconds:
+                time.sleep(wait_seconds)
         generated = call(
             "POST",
             "https://api.partner.market.yandex.ru/v2/reports/goods-realization/generate",
@@ -112,6 +117,7 @@ def yandex(year, month):
             params={"format": "JSON"},
             json={"campaignId": campaign_id, "year": year, "month": month},
         ).json()
+        last_generation_time = time.monotonic()
         report_id = (generated.get("result") or {}).get("reportId") or generated.get("reportId")
         if not report_id:
             campaign_errors.append(f"campaign {campaign_id}: reportId missing")
