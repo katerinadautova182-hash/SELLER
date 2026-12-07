@@ -1,10 +1,10 @@
-"""Automatically correct YELLOW-zone and small RED-zone Ozon seller prices.
+"""Automatically correct YELLOW-zone and RED-zone Ozon seller prices.
 
 Safety rules:
-- only ordinary, in-stock products already classified as YELLOW by verified customer_price;
+- only ordinary, in-stock products classified using verified customer_price;
 - use current seller price from the live snapshot ("price.price" from /v5/product/info/prices);
 - raise by exactly 3% per run, rounded up to whole RUB;
-- small RED gaps up to 250 RUB are raised by 2x the missing buyer-price amount; larger RED gaps are untouched;
+- all RED gaps use the observed buyer/seller ratio to target RRP, capped at +20% per cycle;
 - when a price is sent to Ozon, min_price is set to exactly the same value as price;
 - after update the workflow rebuilds the live snapshot and rechecks customer_price.
 """
@@ -17,7 +17,7 @@ from math import ceil
 from pathlib import Path
 
 from .price_alert import load_rrp_map, collect_violations
-from .small_red_policy import plan_small_red_updates
+from .small_red_policy import plan_all_red_updates
 
 RAISE_FACTOR = 1.03
 
@@ -108,11 +108,12 @@ def main() -> int:
 
     snapshot = json.loads(Path(args.snapshot).read_text(encoding="utf-8"))
     yellow_planned = plan_yellow_updates(snapshot, rrp_map)
-    red_planned = plan_small_red_updates(snapshot, rrp_map)
+    red_planned = plan_all_red_updates(snapshot, rrp_map)
     planned = yellow_planned + red_planned
     print(
         f"Auto price updates planned: total={len(planned)}, "
-        f"yellow={len(yellow_planned)}, small_red={len(red_planned)}"
+        f"yellow={len(yellow_planned)}, red={len(red_planned)}, "
+        f"red_capped={sum(row.get('red_step_capped', False) for row in red_planned)}"
     )
 
     if not planned:

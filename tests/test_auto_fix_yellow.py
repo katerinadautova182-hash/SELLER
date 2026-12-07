@@ -53,3 +53,30 @@ def test_706_owner_price_overrides_stale_private_map():
     assert not red
     assert {row["offer_id"] for row in yellow} == set(offers)
     assert all(row["rrp"] == 9600.0 for row in yellow)
+
+
+def test_all_red_gaps_use_verified_ratio_and_bounded_step():
+    from ozon_agent.small_red_policy import plan_all_red_updates
+
+    def row(sku, buyer, seller, eligibility="ELIGIBLE", verified=True):
+        return {"offer_id": sku, "eligibility": eligibility,
+                "customer_price_verified": verified, "customer_price": buyer,
+                "current_price": seller}
+    snap = {"items": [
+        row("BIG", 8500, 17000),
+        row("CAPPED", 4000, 10000),
+        row("SMALL", 9950, 19900),
+        row("OK", 10000, 20000),
+        row("NO-STOCK", 5000, 10000, "OUT_OF_STOCK"),
+        row("UNVERIFIED", 5000, 10000, verified=False),
+        row("BADSELLER", 5000, 0),
+        row("ITEM-УЦ", 5000, 10000),
+    ]}
+    from ozon_agent.catalog import normalize_sku
+    prices = {normalize_sku(x["offer_id"]): 10000.0 for x in snap["items"]}
+    result = {x["offer_id"]: x for x in plan_all_red_updates(snap, prices)}
+    assert set(result) == {"BIG", "CAPPED", "SMALL"}
+    assert result["BIG"]["seller_price_after"] == 20000
+    assert result["CAPPED"]["seller_price_after"] == 12000
+    assert result["CAPPED"]["red_step_capped"]
+    assert result["SMALL"]["seller_price_after"] == 20000
