@@ -1,0 +1,33 @@
+name: Marketplace realized units Oct-Nov 2026
+on:
+  push:
+    paths:
+      - reporting/marketplace_realized_comparison.py
+      - .github/workflows/marketplace-realized-comparison.yml
+permissions:
+  contents: read
+jobs:
+  realized-units:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - name: Fetch realized unit counts
+        env:
+          OZON_CLIENT_ID: ${{ secrets.OZON_CLIENT_ID }}
+          OZON_API_KEY: ${{ secrets.OZON_API_KEY }}
+          WB_API_KEY: ${{ secrets.WB_API_KEY }}
+          WB_FINANCE_API_KEY: ${{ secrets.WB_FINANCE_API_KEY }}
+          YANDEX_MARKET_API_KEY: ${{ secrets.YANDEX_MARKET_API_KEY }}
+        run: python reporting/marketplace_realized_comparison.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: realized-units-oct-nov-2026
+          path: artifacts/realized_units_oct_nov_2026/
+          if-no-files-found: warn
+          retention-days: 30
