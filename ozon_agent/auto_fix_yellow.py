@@ -93,11 +93,33 @@ def plan_zone_updates(snapshot, rrp_map, zone="all"):
     return yellow, red
 
 
+def plan_ghost3_once(snapshot, rrp_map):
+    """Owner-approved one-time +1000 RUB from confirmed 104000 seller price.
+    An already applied or changed price is never increased a second time.
+    """
+    rows = [x for x in snapshot.get("items", []) if x.get("offer_id") == "GH2024-3"]
+    if len(rows) != 1:
+        raise RuntimeError("GH2024-3 not uniquely identified")
+    item = rows[0]
+    if item.get("eligibility") != "ELIGIBLE" or not item.get("customer_price_verified"):
+        raise RuntimeError("GH2024-3 not eligible or buyer price unverified")
+    seller = float(item.get("current_price") or 0)
+    if seller == 105000:
+        return []
+    if seller != 104000:
+        raise RuntimeError("GH2024-3 seller price changed; refusing stale one-time increase")
+    from .catalog import normalize_sku
+    rrp = float(rrp_map[normalize_sku("GH2024-3")])
+    return [{"offer_id": "GH2024-3", "seller_price_before": seller,
+             "seller_price_after": 105000.0, "customer_price_before": float(item["customer_price"]),
+             "rrp": rrp, "green_floor": float(ceil(rrp * 1.01)), "min_price": 105000.0}]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--snapshot", default="artifacts/ozon_catalog.json")
     ap.add_argument("--output", default="artifacts/auto_fix_yellow.json")
-    ap.add_argument("--zone", choices=("all", "red"), default="all")
+    ap.add_argument("--zone", choices=("all", "red", "ghost3"), default="all")
     args = ap.parse_args()
 
     event_name = os.getenv("GITHUB_EVENT_NAME", "").strip()
@@ -117,8 +139,12 @@ def main() -> int:
         raise RuntimeError("RRP_MAP_B64 is not configured")
 
     snapshot = json.loads(Path(args.snapshot).read_text(encoding="utf-8"))
-    yellow_planned, red_planned = plan_zone_updates(snapshot, rrp_map, args.zone)
-    planned = yellow_planned + red_planned
+    if args.zone == "ghost3":
+        yellow_planned, red_planned = [], []
+        planned = plan_ghost3_once(snapshot, rrp_map)
+    else:
+        yellow_planned, red_planned = plan_zone_updates(snapshot, rrp_map, args.zone)
+        planned = yellow_planned + red_planned
     print(
         f"Auto price updates planned: zone={args.zone}, total={len(planned)}, "
         f"yellow={len(yellow_planned)}, red={len(red_planned)}, "

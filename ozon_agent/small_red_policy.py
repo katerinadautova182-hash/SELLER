@@ -59,7 +59,7 @@ def plan_all_red_updates(snapshot, rrp_map):
         if not all(isfinite(x) for x in (seller, buyer, rrp)) or not (seller > 0 and 0 < buyer < rrp):
             continue
         # Estimate using the observed buyer/seller ratio; it may change on Ozon.
-        desired = ceil(seller * rrp / buyer)
+        desired = ceil(seller * float(violation.get('correction_floor', rrp)) / buyer)
         capped = min(desired, floor(seller * (1 + MAX_RED_STEP)))
         if capped <= seller:
             continue

@@ -101,3 +101,18 @@ def test_red_only_mode_does_not_touch_yellow():
     assert red[0]["seller_price_after"] == 70160
     yellow, red = plan_zone_updates(snapshot, {"MS701": 10500}, "all")
     assert {row["offer_id"] for row in yellow} == {"MS701", "706 GRAY"}
+
+
+def test_ghost3_once_only_explicit_sku():
+    from ozon_agent.auto_fix_yellow import plan_ghost3_once
+    import pytest
+    row = {"offer_id": "GH2024-3", "eligibility": "ELIGIBLE", "customer_price_verified": True,
+           "customer_price": 50601, "current_price": 104000}
+    snap = {"items": [row, {"offer_id": "GH2024-1", "current_price": 50000}]}
+    plan = plan_ghost3_once(snap, {"GH20243": 50126})
+    assert len(plan) == 1 and plan[0]["seller_price_after"] == 105000
+    row["current_price"] = 105000
+    assert plan_ghost3_once(snap, {"GH20243": 50126}) == []
+    row["current_price"] = 106000
+    with pytest.raises(RuntimeError):
+        plan_ghost3_once(snap, {"GH20243": 50126})

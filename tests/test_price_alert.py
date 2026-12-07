@@ -84,3 +84,24 @@ def test_correction_summary_reports_actual_api_results(tmp_path):
     assert "ошибок: 1" in correction_summary(str(path))
     path.write_text("[]", encoding="utf-8")
     assert "0 из 0" in correction_summary(str(path))
+
+
+def test_jrl_buffer_is_ozon_only_and_does_not_change_rrp():
+    from ozon_agent.price_alert import collect_violations
+    from ozon_agent.small_red_policy import plan_all_red_updates
+    items = [
+        {"offer_id": "GH2024-3", "name": "JRL Ghost Collection", "eligibility": "ELIGIBLE",
+         "customer_price_verified": True, "customer_price": 50601, "current_price": 104000},
+        {"offer_id": "JRL-A", "name": "jRL расчёска", "eligibility": "ELIGIBLE",
+         "customer_price_verified": True, "customer_price": 995, "current_price": 1990},
+        {"offer_id": "MS-A", "name": "Mark Shmidt расчёска", "eligibility": "ELIGIBLE",
+         "customer_price_verified": True, "customer_price": 1000, "current_price": 2000},
+    ]
+    prices = {"GH20243": 50126, "JRLA": 1000, "MSA": 1000}
+    snapshot = {"items": items}
+    red, yellow, _ = collect_violations(snapshot, prices)
+    assert [r["offer_id"] for r in red] == ["JRL-A"]
+    assert red[0]["rrp"] == 1000 and red[0]["correction_floor"] == 1010
+    assert [r["offer_id"] for r in yellow] == ["GH2024-3"]
+    assert yellow[0]["rrp"] == 50126 and yellow[0]["floor"] == 50628
+    assert plan_all_red_updates(snapshot, prices)[0]["seller_price_after"] == 2020

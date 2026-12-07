@@ -14,6 +14,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 from math import ceil
 from pathlib import Path
 from statistics import median
@@ -36,6 +37,17 @@ def load_rrp_map() -> dict[str, float]:
     decoded = base64.b64decode(raw).decode("utf-8")
     source = json.loads(decoded)
     return with_december_jrl_rrp({normalize_sku(k): float(v) for k, v in source.items() if v not in (None, "")})
+
+
+# Owner-approved Ozon-only buyer-price buffer, 2026-12-07.
+JRL_BUYER_BUFFER_PERCENT = 1
+
+
+def jrl_buyer_floor(item: dict, rrp: float) -> float:
+    name = str(item.get('name') or '')
+    if re.search(r'\bJRL\b', name, re.I) and not re.search(r'MARK\s*SHMIDT', name, re.I):
+        return float(ceil(rrp * (100 + JRL_BUYER_BUFFER_PERCENT) / 100))
+    return float(rrp)
 
 
 def collect_violations(snapshot: dict, rrp_map: dict[str, float]) -> tuple[list[dict], list[dict], dict]:
@@ -82,6 +94,8 @@ def collect_violations(snapshot: dict, rrp_map: dict[str, float]) -> tuple[list[
         stats["checked"] += 1
         band = target_band(rrp, offer_id, item.get('name'))
         floor = band[0] if band else float(ceil(rrp))
+        buffer_floor = jrl_buyer_floor(item, rrp)
+        floor = max(floor, buffer_floor)
         price = float(price)
         deviation = price_band_deviation(price, rrp, offer_id, item.get('name'))
         row = {
@@ -89,13 +103,14 @@ def collect_violations(snapshot: dict, rrp_map: dict[str, float]) -> tuple[list[
             "customer_price": price,
             "rrp": rrp,
             "floor": floor,
+            "correction_floor": buffer_floor,
             "gap_to_floor": round(floor - price, 2),
             "gap_to_rrp": round(rrp - price, 2),
             "target_upper": band[1] if band else None,
         }
         if price < rrp:
             red.append(row)
-        elif deviation == "BELOW":
+        elif price < buffer_floor or deviation == "BELOW":
             yellow.append(row)
         elif deviation == "ABOVE":
             stats["above_target"].append(row)
@@ -200,7 +215,7 @@ def format_message(red: list[dict], yellow: list[dict], stats: dict, white: list
     lines = [
         "Ozon — контроль цен",
         f"🔴 Ниже РРЦ: {len(red)}",
-        f"🟡 Ниже РРЦ + 200 ₽ более чем на 10 ₽: {len(yellow)}",
+        f"🟡 Ниже целевого порога (в т.ч. запас JRL +1%): {len(yellow)}",
         f"ℹ️ Выше РРЦ + 1 000 ₽ (допуск 10 ₽): {len(stats.get('above_target', []))}",
         f"⚪ Аномально высокая цена: {len(white)}",
     ]
@@ -216,7 +231,7 @@ def format_message(red: list[dict], yellow: list[dict], stats: dict, white: list
 
     if yellow:
         lines.append("")
-        lines.append("🟡 Ниже ориентира РРЦ + 200 ₽")
+        lines.append("🟡 Ниже целевого порога (РРЦ + 200 ₽ для техники, минимум +1% для JRL)")
         for v in yellow:
             p = f"{v['customer_price']:,.0f}".replace(",", " ")
             floor = f"{v['floor']:,.0f}".replace(",", " ")
