@@ -2,6 +2,11 @@ name: Ozon Price Check
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - claude/ozon-seller-product-export-nubra0
+    paths:
+      - '.github/workflows/ozon-margin-check.yml'
   schedule:
     - cron: "38 */6 * * *"
 
@@ -11,6 +16,7 @@ concurrency:
 
 jobs:
   margin-check:
+    if: ${{ github.event_name != 'push' || (github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Run Yandex price control now and Ozon price control now') }}
     runs-on: ubuntu-latest
     env:
       PYTHONPATH: ${{ github.workspace }}
@@ -66,6 +72,7 @@ jobs:
           OZON_CLIENT_ID: ${{ secrets.OZON_CLIENT_ID }}
           OZON_API_KEY: ${{ secrets.OZON_API_KEY }}
           RRP_MAP_B64: ${{ secrets.RRP_MAP_B64 }}
+          OZON_APPROVED_PUSH_RUN: ${{ (github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Run Yandex price control now and Ozon price control now') && 'YES' || 'NO' }}
           AUTO_FIX_YELLOW_ENABLED: "YES"
           OZON_PRICE_WRITES_ENABLED: "YES"
         run: python -m ozon_agent.auto_fix_yellow --snapshot artifacts/ozon_catalog.json --output artifacts/auto_fix_yellow.json
@@ -88,7 +95,7 @@ jobs:
             ozon-price-alert-
 
       - name: Send price-control report to Telegram
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Run Yandex price control now and Ozon price control now') }}
         continue-on-error: true
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

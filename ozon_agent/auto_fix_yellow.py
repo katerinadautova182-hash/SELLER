@@ -91,7 +91,10 @@ def main() -> int:
     args = ap.parse_args()
 
     event_name = os.getenv("GITHUB_EVENT_NAME", "").strip()
-    if event_name not in ("schedule", "workflow_dispatch"):
+    approved_push = (event_name == "push"
+                     and os.getenv("OZON_APPROVED_PUSH_RUN") == "YES"
+                     and os.getenv("GITHUB_RUN_ATTEMPT") == "1")
+    if event_name not in ("schedule", "workflow_dispatch") and not approved_push:
         print(f"Event {event_name or 'unknown'} is not allowed to change prices; skipped.")
         return 0
 

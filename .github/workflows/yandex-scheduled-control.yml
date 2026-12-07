@@ -1,5 +1,6 @@
 name: Yandex scheduled price correction and anomaly alerts
 # One ordinary cycle: red exact RRP gap; yellow seller +3%; verify buyer prices.
+# Owner requested an immediate ordinary cycle on 2026-12-07.
 
 on:
   workflow_dispatch:
