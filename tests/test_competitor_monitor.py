@@ -10,15 +10,24 @@ RRP = {
     clean_code("2020C-B"): {"sku":"2020C-B","rrp":18760},
     clean_code("2020C-B-W"): {"sku":"2020C-B-W","rrp":18760},
     clean_code("2020T"): {"sku":"2020T","rrp":10230},
-    clean_code("2025CB"): {"sku":"2025CB","rrp":19889},
+    clean_code("2025CB"): {"sku":"2025CB","rrp":21344},
     clean_code("3000CW-T"): {"sku":"3000CW-T","rrp":17370},
-    clean_code("GH2024-1"): {"sku":"GH2024-1","rrp":27455},
+    clean_code("GH2024-1"): {"sku":"GH2024-1","rrp":28530},
 }
 
 def test_jrl_rrp_csv_is_complete_and_verified():
     assert Path("competitor_monitor/rrp_jrl.csv").exists()
     prices = load_rrp()
-    assert len(prices) == 219 == len(REFERENCE_SKUS)
+    assert len(prices) == 261 == len(REFERENCE_SKUS)
+    assert prices["2025CB"]["rrp"] == 21344
+    assert prices["2025CY"]["rrp"] == 21344
+    assert prices["2025TB"]["rrp"] == 15427
+    assert prices["2025TH"]["rrp"] == 15427
+    assert prices["GH20241"]["rrp"] == 28530
+    assert prices["SH2301"]["rrp"] == 9569
+    assert prices["SH2301W"]["rrp"] == 9043
+    assert prices["BF05"]["rrp"] == 4850
+    assert prices["3000CGF"]["rrp"] == 39990
     assert prices["2020CB"]["rrp"] == 18760
     validate_rrp_reference(prices)
 
@@ -282,7 +291,7 @@ def test_shavers_are_included_but_replacement_parts_are_not():
         ).div
         result = candidate(node, "https://jrlstore.ru/trimery", actual, "card")
         assert result["sku"] == sku
-        assert result["rrp"] == 9043
+        assert result["rrp"] == (9569 if sku == "SH2301" else 9043)
         assert result["price"] == 8290
         assert result["status"] == "MATCHED"
     listing = BeautifulSoup(
