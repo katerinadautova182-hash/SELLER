@@ -84,10 +84,20 @@ def apply_updates(client, planned: list[dict]) -> list[dict]:
     return results
 
 
+def plan_zone_updates(snapshot, rrp_map, zone="all"):
+    """Red-only mode never plans changes for currently yellow offers."""
+    if zone not in ("all", "red"):
+        raise ValueError(f"Unknown correction zone: {zone}")
+    red = plan_all_red_updates(snapshot, rrp_map)
+    yellow = plan_yellow_updates(snapshot, rrp_map) if zone == "all" else []
+    return yellow, red
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--snapshot", default="artifacts/ozon_catalog.json")
     ap.add_argument("--output", default="artifacts/auto_fix_yellow.json")
+    ap.add_argument("--zone", choices=("all", "red"), default="all")
     args = ap.parse_args()
 
     event_name = os.getenv("GITHUB_EVENT_NAME", "").strip()
@@ -107,11 +117,10 @@ def main() -> int:
         raise RuntimeError("RRP_MAP_B64 is not configured")
 
     snapshot = json.loads(Path(args.snapshot).read_text(encoding="utf-8"))
-    yellow_planned = plan_yellow_updates(snapshot, rrp_map)
-    red_planned = plan_all_red_updates(snapshot, rrp_map)
+    yellow_planned, red_planned = plan_zone_updates(snapshot, rrp_map, args.zone)
     planned = yellow_planned + red_planned
     print(
-        f"Auto price updates planned: total={len(planned)}, "
+        f"Auto price updates planned: zone={args.zone}, total={len(planned)}, "
         f"yellow={len(yellow_planned)}, red={len(red_planned)}, "
         f"red_capped={sum(row.get('red_step_capped', False) for row in red_planned)}"
     )

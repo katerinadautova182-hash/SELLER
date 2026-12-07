@@ -80,3 +80,24 @@ def test_all_red_gaps_use_verified_ratio_and_bounded_step():
     assert result["CAPPED"]["seller_price_after"] == 12000
     assert result["CAPPED"]["red_step_capped"]
     assert result["SMALL"]["seller_price_after"] == 20000
+
+
+def test_red_only_mode_does_not_touch_yellow():
+    from ozon_agent.auto_fix_yellow import plan_zone_updates
+    snapshot = {"items": [
+        {"offer_id": "MS701", "eligibility": "ELIGIBLE",
+         "customer_price_verified": True, "customer_price": 10500,
+         "current_price": 21000},
+        {"offer_id": "706 GRAY", "eligibility": "ELIGIBLE",
+         "customer_price_verified": True, "customer_price": 9700,
+         "current_price": 19400},
+        {"offer_id": "DI2025B", "eligibility": "ELIGIBLE",
+         "customer_price_verified": True, "customer_price": 34000,
+         "current_price": 68000},
+    ]}
+    yellow, red = plan_zone_updates(snapshot, {"MS701": 10500}, "red")
+    assert yellow == []
+    assert [row["offer_id"] for row in red] == ["DI2025B"]
+    assert red[0]["seller_price_after"] == 70160
+    yellow, red = plan_zone_updates(snapshot, {"MS701": 10500}, "all")
+    assert {row["offer_id"] for row in yellow} == {"MS701", "706 GRAY"}
