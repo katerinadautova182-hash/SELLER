@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import math
 import os
-from datetime import datetime, timezone
+from datetime import datetime
 
 PREMIUM_RRP = 20000
 MAX_STEP = 0.01
@@ -18,7 +18,7 @@ MIN_SAMPLES = 4
 MAX_AGE = 48 * 3600
 MIN_SPACING = 3 * 3600
 MAX_RATIO_SPREAD = 0.005
-MAX_DAILY_DOWNS = 5
+MAX_DOWNS_PER_CYCLE = 5
 
 
 def positive(value):
@@ -161,7 +161,7 @@ def build_plans(platform, rows, history, now, excluded=()):
                             "min_price": candidate, "reason": reason})
     planned.sort(key=lambda x: x["buyer_before"] / x["rrp"], reverse=True)
     ready = [x for x in planned if x["reason"] == "READY"]
-    for row in ready[5:]:
+    for row in ready[MAX_DOWNS_PER_CYCLE:]:
         row["reason"] = "BATCH_LIMIT"
     return planned
 
@@ -191,7 +191,7 @@ def execute_decreases(plans, write, refresh, save):
     for row in ready:
         outcome = check_after(row, actual.get(row["sku"]))
         row["outcome"] = outcome
-        if outcome in ("ROLLBACK", "UNVERIFIED"):
+        if outcome in ("ROLLBACK", "UNVERIFIED", "NOT_APPLIED"):
             reverse = dict(row)
             reverse.update(seller_after=row["seller_before"],
                            seller_price_after=row["seller_before"],
@@ -209,7 +209,7 @@ def execute_decreases(plans, write, refresh, save):
             print("Rollback verification error:", type(exc).__name__)
             restored = {}
         for row in ready:
-            if row["outcome"] not in ("ROLLBACK", "UNVERIFIED"):
+            if row["outcome"] not in ("ROLLBACK", "UNVERIFIED", "NOT_APPLIED"):
                 continue
             quote = restored.get(row["sku"]) or {}
             seller = positive(quote.get("seller"))
@@ -219,7 +219,7 @@ def execute_decreases(plans, write, refresh, save):
             else:
                 row["outcome"] = "ROLLBACK_UNCONFIRMED"
     save(plans)
-    return all(x.get("outcome") in ("VERIFIED", "NOT_APPLIED", "ROLLED_BACK") for x in ready)
+    return all(x.get("outcome") in ("VERIFIED", "ROLLED_BACK") for x in ready)
 
 
 def report_summary(plans):
