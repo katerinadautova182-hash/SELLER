@@ -9,14 +9,73 @@ on:
       - '.github/workflows/ozon-margin-check.yml'
   schedule:
     - cron: "38 */6 * * *"
+    # Fallback triggers: +30 and +60 minutes; the guard admits only one cycle.
+    - cron: "08 1,7,13,19 * * *"
+    - cron: "38 1,7,13,19 * * *"
 
 concurrency:
   group: ozon-margin-check
   cancel-in-progress: false
 
 jobs:
+  schedule_guard:
+    name: Prevent duplicate scheduled price cycles
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run_cycle: ${{ steps.slot.outputs.run_cycle }}
+    steps:
+      - name: Check recent execution before permitting a scheduled cycle
+        id: slot
+        uses: actions/github-script@v7
+        with:
+          script: |
+            core.setOutput('run_cycle', 'false');
+            // Manual and previously authorized push triggers keep their existing rules.
+            if (context.eventName !== 'schedule') {
+              core.setOutput('run_cycle', 'true');
+              return;
+            }
+            const now = Date.now();
+            const slotMs = 6 * 60 * 60 * 1000;
+            const slotStart = Math.floor(now / slotMs) * slotMs;
+            // Do not allow two corrections close together across a slot boundary.
+            const cutoff = Math.min(slotStart, now - 3 * 60 * 60 * 1000);
+            const {owner, repo} = context.repo;
+            const branch = context.ref.replace(/^refs\/heads\//, '');
+            const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
+              owner, repo, workflow_id: 'ozon-margin-check.yml', branch, event: 'schedule',
+              created: '>=' + new Date(now - 48 * 60 * 60 * 1000).toISOString(),
+              per_page: 100
+            });
+            // A started mutation step may have partially written prices even if it failed.
+            // Treat it as consumed, and fail closed if the API cannot establish its time.
+            for (const run of runs) {
+              if (run.id !== context.runId && ['queued', 'requested', 'waiting', 'pending'].includes(run.status)) continue;
+              const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+                owner, repo, run_id: run.id, filter: 'all', per_page: 100
+              });
+              for (const job of jobs) {
+                if (job.name !== 'margin-check') continue;
+                for (const step of job.steps || []) {
+                  if (step.name !== 'Auto-fix RED and YELLOW prices (RED capped +20%, YELLOW +3%)' || step.conclusion === 'skipped' || step.status === 'queued') continue;
+                  if (!step.started_at && !step.conclusion && step.status !== 'in_progress') continue;
+                  const started = Date.parse(step.started_at || job.started_at || '');
+                  if (!Number.isFinite(started)) throw new Error('Cannot establish previous price-step time; refusing automatic retry');
+                  if (started >= cutoff) {
+                    core.notice('Price cycle already attempted in this slot or within three hours: run ' + run.id);
+                    return;
+                  }
+                }
+              }
+            }
+            core.setOutput('run_cycle', 'true');
+            core.notice('No recent price cycle found; allowing scheduled run.');
   margin-check:
-    if: ${{ github.event_name != 'push' || (github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Run Ozon GH2024-3 one-time price increase and set JRL buffer') }}
+    needs: schedule_guard
+    if: ${{ needs.schedule_guard.outputs.run_cycle == 'true' && (github.event_name != 'push' || (github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Run Ozon GH2024-3 one-time price increase and set JRL buffer')) }}
     runs-on: ubuntu-latest
     env:
       PYTHONPATH: ${{ github.workspace }}
