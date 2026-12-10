@@ -142,3 +142,96 @@ def check_after(plan, actual):
     if buyer is None or buyer < premium_band(plan["rrp"])[0]:
         return "ROLLBACK"
     return "VERIFIED"
+
+def build_plans(platform, rows, history, now, excluded=()):
+    """Rows are already filtered to unique, verified, ordinary premium equipment."""
+    planned = []
+    for row in rows:
+        sku = row["sku"]
+        if sku in excluded:
+            continue
+        seller, buyer, rrp = row["seller"], row["buyer"], row["rrp"]
+        candidate, reason = plan_decrease(platform=platform, sku=sku, seller=seller,
+            buyer=buyer, rrp=rrp, samples=history.get(sku, []), now=now)
+        if candidate is not None:
+            planned.append({"sku": sku, "offer_id": sku, "seller_before": seller,
+                            "seller_after": candidate, "seller_price_before": seller,
+                            "seller_price_after": candidate, "customer_price_before": buyer,
+                            "buyer_before": buyer, "rrp": rrp, "green_floor": premium_band(rrp)[0],
+                            "min_price": candidate, "reason": reason})
+    planned.sort(key=lambda x: x["buyer_before"] / x["rrp"], reverse=True)
+    ready = [x for x in planned if x["reason"] == "READY"]
+    for row in ready[5:]:
+        row["reason"] = "BATCH_LIMIT"
+    return planned
+
+
+def execute_decreases(plans, write, refresh, save):
+    """Write at most five guarded decreases, verify, then restore unsafe changes.
+
+    refresh() must return current independently verified seller/buyer prices.
+    The original price is retained in the journal before any write.
+    If no fresh quote is available, attempt one bounded rollback, then verify.
+    An unexpected third seller price is a conflict, not permission to overwrite.
+    """
+    ready = [x for x in plans if x["reason"] == "READY"]
+    if not ready:
+        return True
+    save(plans)
+    try:
+        write(ready)
+    except Exception as exc:
+        print("Decrease API error:", type(exc).__name__)
+    try:
+        actual = refresh()
+    except Exception as exc:
+        print("Decrease verification error:", type(exc).__name__)
+        actual = {}
+    undo = []
+    for row in ready:
+        outcome = check_after(row, actual.get(row["sku"]))
+        row["outcome"] = outcome
+        if outcome in ("ROLLBACK", "UNVERIFIED"):
+            reverse = dict(row)
+            reverse.update(seller_after=row["seller_before"],
+                           seller_price_after=row["seller_before"],
+                           min_price=row["seller_before"])
+            undo.append(reverse)
+    save(plans)
+    if undo:
+        try:
+            write(undo)
+        except Exception as exc:
+            print("Rollback API error:", type(exc).__name__)
+        try:
+            restored = refresh()
+        except Exception as exc:
+            print("Rollback verification error:", type(exc).__name__)
+            restored = {}
+        for row in ready:
+            if row["outcome"] not in ("ROLLBACK", "UNVERIFIED"):
+                continue
+            quote = restored.get(row["sku"]) or {}
+            seller = positive(quote.get("seller"))
+            buyer = positive(quote.get("buyer"))
+            if seller is not None and abs(seller - row["seller_before"]) < 0.01:
+                row["outcome"] = "ROLLED_BACK" if buyer and buyer >= row["rrp"] else "ROLLED_BACK_RRP_UNSAFE"
+            else:
+                row["outcome"] = "ROLLBACK_UNCONFIRMED"
+    save(plans)
+    return all(x.get("outcome") in ("VERIFIED", "NOT_APPLIED", "ROLLED_BACK") for x in ready)
+
+
+def report_summary(plans):
+    ready = [x for x in plans if x["reason"] == "READY"]
+    lines = [f"Дорогая техника: кандидатов на снижение {len(plans)}; допущено {len(ready)}; "
+             f"подтверждено {sum(x.get('outcome') == 'VERIFIED' for x in ready)}."]
+    reasons = {}
+    for row in plans:
+        reason = row.get("outcome", row["reason"])
+        reasons[reason] = reasons.get(reason, 0) + 1
+        if row.get("outcome") in ("ROLLBACK_UNCONFIRMED", "CONFLICT", "ROLLED_BACK_RRP_UNSAFE"):
+            lines.append(f"ВНИМАНИЕ: {row['sku']} — {reason}; требуется проверка цены.")
+    if reasons:
+        lines.append("Результат: " + ", ".join(f"{key}: {value}" for key, value in sorted(reasons.items())))
+    return lines
