@@ -18,6 +18,8 @@ from .client import YandexMarketClient
 from .official_prices import obtain_report, number
 from .price_check import _catalog, classify, load_rrp, resolve_rrp
 from ozon_agent.business_rules import is_clearance_sku
+from ozon_agent.pricing_policy import is_main_equipment
+from ozon_agent.price_balance import PREMIUM_RRP, premium_raise, premium_target
 from ozon_agent.telegram import send_telegram
 
 MAX_TOTAL = 200
@@ -45,6 +47,11 @@ def candidates(items, rrp_map):
             continue
         if status == "RED":
             delta = math.ceil(rrp - buyer)
+        elif rrp >= PREMIUM_RRP and is_main_equipment(sku):
+            candidate = premium_raise(seller, buyer, premium_target(rrp))
+            if candidate is None:
+                continue
+            delta = candidate - seller
         else:
             delta = min(math.ceil(seller * 0.03), math.ceil(minimum - buyer))
         if delta <= 0:
