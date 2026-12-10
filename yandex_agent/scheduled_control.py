@@ -165,6 +165,10 @@ def balance_after_upward(client, business_id, rows, rrp_map, previous, excluded)
     def save(data):
         path.write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
 
+    if os.getenv("GITHUB_EVENT_NAME") not in ("schedule", "workflow_dispatch"):
+        for row in plans:
+            if row["reason"] == "READY":
+                row["reason"] = "WRITES_DISABLED_FOR_EVENT"
     save(plans)
 
     def write(batch):
