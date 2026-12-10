@@ -153,12 +153,12 @@ def evaluate_customer_price_policy(*, customer_price: float | None, rrp: float,
     if deviation == "BELOW":
         return (
             "WARNING",
-            f"Цена для покупателя {customer_price:.2f} ниже предпочтительного минимума РРЦ+200 ₽ ({floor:.2f}) более чем на 10 ₽.",
+            f"Цена для покупателя {customer_price:.2f} ниже предпочтительного минимума ({floor:.2f}) более чем на 10 ₽.",
         )
     if deviation == "ABOVE":
         return (
             "WARNING",
-            f"Цена для покупателя {customer_price:.2f} превышает РРЦ+1000 ₽ более чем на 10 ₽.",
+            f"Цена для покупателя {customer_price:.2f} превышает верхний ориентир ({band[1]:.2f} ₽) более чем на 10 ₽.",
         )
     return (
         "OK",
