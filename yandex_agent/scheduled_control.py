@@ -13,7 +13,11 @@ from pathlib import Path
 
 from ozon_agent.business_rules import is_clearance_sku
 from ozon_agent.price_alert import _high_price_rule
-from ozon_agent.pricing_policy import price_band_deviation, target_band
+from ozon_agent.pricing_policy import price_band_deviation, target_band, is_main_equipment
+from ozon_agent.promo_policy import is_promo_offer, promo_active
+from ozon_agent.price_balance import (add_observations, build_plans, execute_decreases,
+                                      positive, report_summary)
+from collections import Counter
 from ozon_agent.telegram import send_telegram
 from statistics import median
 
@@ -124,6 +128,60 @@ def send_lines(lines):
         send_telegram(chunk)
 
 
+def verified_quotes(rows):
+    counts = Counter(str(r.get("offerId") or "").strip() for r in rows)
+    result = {}
+    for row in rows:
+        sku = str(row.get("offerId") or "").strip()
+        seller, buyer = positive(number(row.get("basicPrice"))), positive(number(row.get("onDisplay")))
+        if sku and counts[sku] == 1 and seller and buyer and not is_clearance_sku(sku):
+            result[sku] = {"seller": seller, "buyer": buyer}
+    return result
+
+
+def eligible_down_rows(rows, rrp_map):
+    quotes = verified_quotes(rows)
+    eligible = []
+    for sku, quote in quotes.items():
+        if not is_main_equipment(sku) or (promo_active() and is_promo_offer(sku)):
+            continue
+        rrp, _ = resolve_rrp(sku, rrp_map)
+        if rrp and price_band_deviation(quote["buyer"], rrp, sku) == "ABOVE":
+            eligible.append({"sku": sku, **quote, "rrp": rrp})
+    return eligible, quotes
+
+
+def balance_after_upward(client, business_id, rows, rrp_map, previous, excluded):
+    now = time.time()
+    eligible, quotes = eligible_down_rows(rows, rrp_map)
+    observations = previous.get("observations") or {}
+    blocked = set(previous.get("blocked") or [])
+    plans = build_plans("yandex", eligible, observations, now, set(excluded) | blocked)
+    observations = add_observations(observations, [(sku, q["seller"], q["buyer"])
+        for sku, q in quotes.items() if sku not in excluded], now)
+    latest = rows
+    path = OUTPUT_FILE.with_name("yandex-price-balance.json")
+
+    def save(data):
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
+
+    save(plans)
+
+    def write(batch):
+        apply_one_shot(client, business_id, batch)
+
+    def refresh():
+        nonlocal latest
+        time.sleep(155)
+        latest = obtain_report(client, business_id)
+        return verified_quotes(latest)
+
+    ok = execute_decreases(plans, write, refresh, save)
+    for row in plans:
+        if row.get("outcome") in ("ROLLBACK_UNCONFIRMED", "CONFLICT", "ROLLED_BACK_RRP_UNSAFE"):
+            blocked.add(row["sku"])
+    return latest, plans, observations, sorted(blocked), ok
+
 def main():
     if os.getenv("YANDEX_SCHEDULED_CORRECTION_ENABLED") != "YES":
         raise RuntimeError("Scheduled corrections disabled")
@@ -156,16 +214,24 @@ def main():
         after = obtain_report(client, business_id)
     else:
         after = before
+    excluded = {x["sku"] for x in proposed}
+    after, downs, observations, blocked, balance_ok = balance_after_upward(
+        client, business_id, after, rrp_map, saved, excluded)
     lines, remaining = report_lines(proposed, skipped, after, high, rrp_map)
+    lines.extend(report_summary(downs))
+    if blocked:
+        lines.append("Снижение заблокировано до ручной проверки: " + ", ".join(blocked))
+    state["decreases"] = downs
     state["remaining"] = remaining
     state["buyer_after"] = {str(r.get("offerId")): number(r.get("onDisplay"))
                             for r in after if r.get("offerId")}
     OUTPUT_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), "utf-8")
     STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    STATE_FILE.write_text(json.dumps({"history": add_history(before, history)},
+    STATE_FILE.write_text(json.dumps({"history": add_history(before, history),
+                                     "observations": observations, "blocked": blocked},
                                      ensure_ascii=False), "utf-8")
     send_lines(lines)
-    return 0
+    return 0 if balance_ok else 1
 
 
 if __name__ == "__main__":
