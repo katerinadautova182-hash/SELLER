@@ -82,7 +82,7 @@ jobs:
     needs: schedule_guard
     if: ${{ needs.schedule_guard.outputs.run_cycle == 'true' && (github.event_name != 'push' || (github.run_attempt == 1 && startsWith(github.event.head_commit.message, 'Run Yandex price control now'))) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
