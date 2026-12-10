@@ -73,18 +73,21 @@ def main():
     increases = json.loads(Path(args.increases).read_text("utf-8"))
     excluded = {str(x.get("offer_id") or "") for x in increases}
     try:
-        history = json.loads(history_path.read_text("utf-8")).get("observations") or {}
+        saved = json.loads(history_path.read_text("utf-8"))
+        history = saved.get("observations") or {}
+        blocked = set(saved.get("blocked") or [])
     except (OSError, ValueError):
         history = {}
+        blocked = set()
     now = time.time()
     rows, quotes = eligible_rows(snapshot, load_rrp_map())
-    plans = build_plans("ozon", rows, history, now, excluded)
+    plans = build_plans("ozon", rows, history, now, excluded | blocked)
     # Always collect verified paired quotes, including in-band SKUs; do not
     # learn from same-cycle price mutations or unconfirmed promo/stock rows.
     history = add_observations(history, [(sku, q["seller"], q["buyer"])
         for sku, q in quotes.items() if sku not in excluded], now)
     history_path.parent.mkdir(parents=True, exist_ok=True)
-    history_path.write_text(json.dumps({"observations": history}, ensure_ascii=False), "utf-8")
+    history_path.write_text(json.dumps({"observations": history, "blocked": sorted(blocked)}, ensure_ascii=False), "utf-8")
     output.parent.mkdir(parents=True, exist_ok=True)
 
     def save(data):
@@ -113,9 +116,15 @@ def main():
         return verified_quotes(data)
 
     ok = execute_decreases(plans, write, refresh, save)
+    for row in plans:
+        if row.get("outcome") in ("ROLLBACK_UNCONFIRMED", "CONFLICT", "ROLLED_BACK_RRP_UNSAFE"):
+            blocked.add(row["sku"])
+    history_path.write_text(json.dumps({"observations": history, "blocked": sorted(blocked)}, ensure_ascii=False), "utf-8")
     lines = report_summary(plans)
+    if blocked:
+        lines.append("Снижение заблокировано до ручной проверки: " + ", ".join(sorted(blocked)))
     print("\n".join(lines))
-    if plans:
+    if plans or blocked:
         send_telegram("\n".join(lines))
     return 0 if ok else 1
 
