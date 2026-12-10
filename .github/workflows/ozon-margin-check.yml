@@ -98,7 +98,7 @@ jobs:
           pip install pytest
 
       - name: Run price-control tests
-        run: pytest -q tests/test_catalog.py tests/test_auto_fix_yellow.py tests/test_price_alert.py tests/test_december_jrl_rrp.py
+        run: pytest -q tests/test_catalog.py tests/test_auto_fix_yellow.py tests/test_price_alert.py tests/test_december_jrl_rrp.py tests/test_price_balance.py
 
       - name: Validate Ozon secrets
         env:
@@ -153,6 +153,31 @@ jobs:
           restore-keys: |
             ozon-price-alert-
 
+      - name: Restore premium buyer-seller ratio history
+        if: ${{ github.event_name != 'push' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: .price-balance-state/ozon.json
+          key: ozon-balance-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ozon-balance-
+      - name: Guarded premium price decreases and verification
+        if: ${{ github.event_name != 'push' }}
+        env:
+          OZON_CLIENT_ID: ${{ secrets.OZON_CLIENT_ID }}
+          OZON_API_KEY: ${{ secrets.OZON_API_KEY }}
+          RRP_MAP_B64: ${{ secrets.RRP_MAP_B64 }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PRICE_ECONOMIC_FLOORS_JSON: ${{ secrets.PRICE_ECONOMIC_FLOORS_JSON }}
+          OZON_PRICE_WRITES_ENABLED: "YES"
+        run: python -m ozon_agent.scheduled_balance --history .price-balance-state/ozon.json
+      - name: Save premium balance safety history
+        if: ${{ always() && github.event_name != 'push' && hashFiles('.price-balance-state/ozon.json') != '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .price-balance-state/ozon.json
+          key: ozon-balance-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Send price-control report to Telegram
         if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.run_attempt == 1 && github.event.head_commit.message == 'Run Ozon GH2024-3 one-time price increase and set JRL buffer') }}
         continue-on-error: true
@@ -163,6 +188,7 @@ jobs:
         run: python -m ozon_agent.price_alert --snapshot artifacts/ozon_catalog.json --correction-results artifacts/auto_fix_yellow.json
 
       - name: Upload diagnostic artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ozon-margin-diagnostics
