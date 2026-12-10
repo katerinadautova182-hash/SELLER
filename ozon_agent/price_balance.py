@@ -22,6 +22,8 @@ MAX_DOWNS_PER_CYCLE = 5
 
 
 def positive(value):
+    if isinstance(value, bool):
+        return None
     try:
         n = float(value)
         return n if math.isfinite(n) and n > 0 else None
