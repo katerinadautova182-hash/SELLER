@@ -7,8 +7,8 @@ from ozon_agent.pricing_policy import (
 from ozon_agent.price_alert import collect_violations
 
 
-def test_fixed_ruble_band_does_not_scale_with_rrp():
-    assert target_band(20000, "2020C-B") == (20200.0, 21000.0)
+def test_fixed_ruble_band_below_premium_threshold():
+    assert target_band(20000, "2020C-B") == (20200.0, 20400.0)
     assert target_band(4500, "MS403") == (4700.0, 5500.0)
     assert steering_price(4500, "MS403") == 4700.0
 
