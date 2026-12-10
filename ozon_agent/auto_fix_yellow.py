@@ -18,6 +18,8 @@ from pathlib import Path
 
 from .price_alert import load_rrp_map, collect_violations
 from .small_red_policy import plan_all_red_updates
+from .pricing_policy import is_main_equipment
+from .price_balance import PREMIUM_RRP, premium_raise, premium_target
 
 RAISE_FACTOR = 1.03
 
@@ -35,7 +37,14 @@ def plan_yellow_updates(snapshot: dict, rrp_map: dict[str, float]) -> list[dict]
         current = float(item.get("current_price") or 0)
         if current <= 0:
             continue
-        new_price = float(ceil(current * RAISE_FACTOR))
+        rrp = float(violation['rrp'])
+        if rrp >= PREMIUM_RRP and is_main_equipment(offer_id, item.get('name')):
+            candidate = premium_raise(current, float(violation['customer_price']), premium_target(rrp))
+            if candidate is None:
+                continue
+            new_price = float(candidate)
+        else:
+            new_price = float(ceil(current * RAISE_FACTOR))
         planned.append({
             "offer_id": offer_id,
             "seller_price_before": current,
