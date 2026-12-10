@@ -1,6 +1,7 @@
 """Commercial buyer-price targets shared by Ozon and Yandex Market.
 
-For *confirmed main equipment* the preferred paid price is RRP + 200..1000 RUB
+For confirmed equipment below 20,000 RUB the preferred paid price is RRP + 200..1000 RUB. Premium equipment uses RRP + 1..2% (steering +1.5%).
+For non-premium equipment
 (default steering point: RRP + 200 RUB). A 10 RUB deviation from either
 preferred-band edge is tolerated in alerts; the steering price stays inside.. This is a TARGET, not an automatic
 permission to lower a price or override unit-economics limits.
@@ -12,6 +13,7 @@ separate; all products retain the baseline RRP-breach check.
 from __future__ import annotations
 
 from math import ceil
+from .price_balance import PREMIUM_RRP, premium_band, premium_target
 
 from .catalog import normalize_sku
 from .business_rules import canonical_sku, is_clearance_sku
@@ -73,6 +75,9 @@ def target_band(rrp: float, offer_id: str | None,
     """Preferred inclusive customer-price band, or None for special/unknown."""
     if not is_main_equipment(offer_id, name):
         return None
+    if float(rrp) >= PREMIUM_RRP:
+        lower, upper = premium_band(float(rrp))
+        return float(lower), float(upper)
     base = ceil(float(rrp))
     return float(base + TARGET_MIN_MARKUP_RUB), float(base + TARGET_MAX_MARKUP_RUB)
 
@@ -82,6 +87,8 @@ def steering_price(rrp: float, offer_id: str | None,
     """Default controlled/manual buyer price (RRP + 200 RUB)."""
     if target_band(rrp, offer_id, name) is None:
         return None
+    if float(rrp) >= PREMIUM_RRP:
+        return float(premium_target(float(rrp)))
     return float(ceil(float(rrp)) + TARGET_DEFAULT_MARKUP_RUB)
 
 
