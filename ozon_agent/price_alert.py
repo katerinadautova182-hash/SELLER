@@ -216,7 +216,7 @@ def format_message(red: list[dict], yellow: list[dict], stats: dict, white: list
         "Ozon — контроль цен",
         f"🔴 Ниже РРЦ: {len(red)}",
         f"🟡 Ниже целевого порога (в т.ч. запас JRL +1%): {len(yellow)}",
-        f"ℹ️ Выше РРЦ + 1 000 ₽ (допуск 10 ₽): {len(stats.get('above_target', []))}",
+        f"ℹ️ Выше верхнего ориентира (допуск 10 ₽): {len(stats.get('above_target', []))}",
         f"⚪ Аномально высокая цена: {len(white)}",
     ]
 
@@ -231,7 +231,7 @@ def format_message(red: list[dict], yellow: list[dict], stats: dict, white: list
 
     if yellow:
         lines.append("")
-        lines.append("🟡 Ниже целевого порога (РРЦ + 200 ₽ для техники, минимум +1% для JRL)")
+        lines.append("🟡 Ниже целевого порога (нижнего ориентира для техники, минимум +1% для JRL)")
         for v in yellow:
             p = f"{v['customer_price']:,.0f}".replace(",", " ")
             floor = f"{v['floor']:,.0f}".replace(",", " ")
@@ -244,7 +244,7 @@ def format_message(red: list[dict], yellow: list[dict], stats: dict, white: list
     above = stats.get("above_target", [])
     if above:
         lines.append("")
-        lines.append("ℹ️ Выше РРЦ + 1 000 ₽ более чем на 10 ₽ (без автоснижения)")
+        lines.append("ℹ️ Выше верхнего ориентира более чем на 10 ₽ (без автоснижения)")
         for v in above[:15]:
             lines.append(f"• {v['offer_id']}: покупатель {v['customer_price']:,.0f} ₽; верх ориентира {v['target_upper']:,.0f} ₽")
         if len(above) > 15:
