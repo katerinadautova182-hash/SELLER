@@ -78,10 +78,10 @@ def report_lines(changes, skipped, latest, high, rrp_map):
     lines = ["Яндекс Маркет — контроль после автокоррекции",
              f"Изменено цен: {len(changes)}; пропущено: {len(skipped)}",
              f"🔴 Ниже РРЦ: {len(red)}",
-             f"🟡 Ниже РРЦ+200 ₽ более чем на 10 ₽: {len(yellow)}",
-             f"ℹ️ Выше РРЦ+1 000 ₽ более чем на 10 ₽: {len(above_target)}",
+             f"🟡 Ниже нижнего ориентира более чем на 10 ₽: {len(yellow)}",
+             f"ℹ️ Выше верхнего ориентира более чем на 10 ₽: {len(above_target)}",
              f"⚪ Аномально высокая цена: {len(high)}"]
-    for title, subset in (("🔴 Ниже РРЦ", red), ("🟡 Ниже ориентира РРЦ+200 ₽", yellow)):
+    for title, subset in (("🔴 Ниже РРЦ", red), ("🟡 Ниже нижнего ориентира", yellow)):
         if subset:
             lines.append("")
             lines.append(title)
@@ -93,7 +93,7 @@ def report_lines(changes, skipped, latest, high, rrp_map):
                              f" → не хватает {money(gap)} ₽")
     if above_target:
         lines.append("")
-        lines.append("ℹ️ Выше РРЦ+1 000 ₽ (без автоснижения)")
+        lines.append("ℹ️ Выше верхнего ориентира (после проверки снижения)")
         for x in sorted(above_target, key=lambda x: x["upper"] - x["price"]):
             lines.append(f"• {x['sku']}: покупатель {money(x['price'])} ₽, "
                          f"верх ориентира {money(x['upper'])} ₽")
