@@ -1,0 +1,94 @@
+name: WB prices export (read only)
+
+on:
+  push:
+    branches:
+      - claude/ozon-seller-product-export-nubra0
+    paths:
+      - ".github/workflows/wb-prices-export-readonly.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wb-prices-export-readonly
+  cancel-in-progress: false
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      WB_API_KEY: ${{ secrets.WB_API_KEY }}
+    steps:
+      - name: Fetch WB seller catalog prices (GET only)
+        shell: bash
+        run: |
+          python - <<'PY'
+          import csv, datetime, json, os, pathlib, time, urllib.error, urllib.parse, urllib.request
+
+          token = os.environ.get("WB_API_KEY", "").strip()
+          if not token:
+              raise SystemExit("WB_API_KEY secret missing; no export created")
+          endpoint = "https://discounts-prices-api.wildberries.ru/api/v2/list/goods/filter"
+          rows = []
+          offset = 0
+          timestamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
+          for _ in range(100):
+              query = urllib.parse.urlencode({"limit": 1000, "offset": offset})
+              request = urllib.request.Request(endpoint + "?" + query,
+                  headers={"Authorization": token, "Accept": "application/json"}, method="GET")
+              for attempt in range(4):
+                  try:
+                      with urllib.request.urlopen(request, timeout=35) as response:
+                          payload = json.load(response)
+                      break
+                  except urllib.error.HTTPError as error:
+                      if error.code in (429, 500, 502, 503, 504) and attempt < 3:
+                          time.sleep(2 ** attempt + 1)
+                          continue
+                      raise SystemExit("WB read-only API error HTTP " + str(error.code))
+              if payload.get("error"):
+                  raise SystemExit("WB API returned an error; price export incomplete")
+              goods = (payload.get("data") or {}).get("listGoods")
+              if not isinstance(goods, list):
+                  raise SystemExit("WB response contains no data.listGoods; price export incomplete")
+              if not goods:
+                  break
+              for item in goods:
+                  sizes = item.get("sizes") or [{}]
+                  for size in sizes:
+                      rows.append({
+                          "Артикул продавца": item.get("vendorCode", ""),
+                          "Артикул WB (nmID)": item.get("nmID", ""),
+                          "Размер": size.get("techSizeName", ""),
+                          "Цена до скидки продавца, ₽": size.get("price", ""),
+                          "Скидка продавца, %": item.get("discount", ""),
+                          "Цена со скидкой продавца, ₽": size.get("discountedPrice", ""),
+                          "Клубная цена WB, ₽": size.get("clubDiscountedPrice", ""),
+                          "Дата выгрузки UTC": timestamp
+                      })
+              offset += len(goods)
+          else:
+              raise SystemExit("Pagination safety limit reached; price export incomplete")
+          if not rows:
+              raise SystemExit("WB returned no product prices; no empty export created")
+          output = pathlib.Path("wb_prices_export")
+          output.mkdir(exist_ok=True)
+          path = output / "wb_prices_current.csv"
+          fields = list(rows[0])
+          with path.open("w", newline="", encoding="utf-8-sig") as file:
+              writer = csv.DictWriter(file, fieldnames=fields, delimiter=";")
+              writer.writeheader()
+              writer.writerows(rows)
+          print("Exported WB price rows:", len(rows))
+          print("Snapshot UTC:", timestamp)
+          print("GET-only. No WB seller prices, promotions or settings changed.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wb-prices-readonly-csv
+          path: wb_prices_export/*.csv
+          retention-days: 7
+          if-no-files-found: error
