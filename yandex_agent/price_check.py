@@ -46,9 +46,9 @@ YANDEX_RRP_FROM_20261008 = {
     normalize_sku("MS 501 C"): 2635.0,
     normalize_sku("MS2011"): 535.0,
     normalize_sku("MS2417"): 642.0,
-    normalize_sku("MS301"): 2331.0,  # price-list article 301
-    normalize_sku("MS304"): 2530.0,  # price-list article 304
-    normalize_sku("MS402"): 2375.0,  # price-list article 402
+    normalize_sku("MS301"): 3330.0,  # price-list article 301
+    normalize_sku("MS304"): 3614.0,  # price-list article 304
+    normalize_sku("MS402"): 3392.0,  # price-list article 402
     normalize_sku("MS6958"): 884.0,
     normalize_sku("PB74"): 151.0,
 }
@@ -104,8 +104,8 @@ def resolve_regular_rrp(offer_id: str, rrp_map: dict[str, float]) -> tuple[float
 def resolve_rrp(offer_id: str, rrp_map: dict[str, float]) -> tuple[float | None, str]:
     value, source = resolve_regular_rrp(offer_id, rrp_map)
     effective = effective_rrp(offer_id, value, rrp_map)
-    if effective is not None and value is not None and effective != value:
-        return float(effective), "promo_20261019_20261215"
+    if effective is not None and effective != value:
+        return float(effective), "promo_20261019_20261231"
     return value, source
 
 

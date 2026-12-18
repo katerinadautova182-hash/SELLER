@@ -15,7 +15,7 @@ def source_row(sku, buyer, base=10000, status="OK"):
 def test_promo_price_applied_to_206_only_during_campaign():
     ref={normalize_sku("206"):1000.0, normalize_sku("2020C"):2000.0}
     assert references("206",ref,date(2026,10,20))[:2] == (1000.0,700.0)
-    assert references("206",ref,date(2026,11,21))[:2] == (1000.0,1000.0)
+    assert references("206",ref,date(2026,11,21))[:2] == (1000.0,700.0)
     assert references("2020C",ref,date(2026,10,20))[:2] == (2000.0,2000.0)
 
 

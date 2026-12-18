@@ -44,7 +44,7 @@ def test_706_owner_price_overrides_stale_private_map():
     offers = ("706 GRAY", "706 MAROON")
     snapshot = {"items": [
         {"offer_id": sku, "eligibility": "ELIGIBLE",
-         "customer_price_verified": True, "customer_price": 9700.0,
+         "customer_price_verified": True, "customer_price": 9380.0,
          "current_price": 13000.0, "ozon_min_price": 0.0}
         for sku in offers
     ]}
@@ -52,7 +52,7 @@ def test_706_owner_price_overrides_stale_private_map():
     red, yellow, _ = collect_violations(snapshot, stale)
     assert not red
     assert {row["offer_id"] for row in yellow} == set(offers)
-    assert all(row["rrp"] == 9600.0 for row in yellow)
+    assert all(row["rrp"] == 9285.0 for row in yellow)
 
 
 def test_all_red_gaps_use_verified_ratio_and_bounded_step():
@@ -89,7 +89,7 @@ def test_red_only_mode_does_not_touch_yellow():
          "customer_price_verified": True, "customer_price": 10500,
          "current_price": 21000},
         {"offer_id": "706 GRAY", "eligibility": "ELIGIBLE",
-         "customer_price_verified": True, "customer_price": 9700,
+         "customer_price_verified": True, "customer_price": 9380,
          "current_price": 19400},
         {"offer_id": "DI2025B", "eligibility": "ELIGIBLE",
          "customer_price_verified": True, "customer_price": 34000,

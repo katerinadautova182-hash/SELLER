@@ -68,9 +68,9 @@ def bundle_components(offer_id: str | None):
 
 # Confirmed manual RRP values that are not present in the current price list.
 MANUAL_RRP_OVERRIDES = {
-    # Owner-confirmed Mark Shmidt Hyper Flow retail price, 2026-12-07.
-    normalize_sku("706 GRAY"): 9600.0,
-    normalize_sku("706 MAROON"): 9600.0,
+    # Mark Shmidt retail RRP from the 03 Dec price list, checked 18 Dec.
+    normalize_sku("706 GRAY"): 9285.0,
+    normalize_sku("706 MAROON"): 9285.0,
     normalize_sku("PET GROOMING KIT"): 18700.0,
     normalize_sku("403"): 4511.0,
     normalize_sku("403 brown"): 4511.0,
@@ -83,6 +83,30 @@ MANUAL_RRP_OVERRIDES = {
     normalize_sku("PB52"): 174.0,
     normalize_sku("PB71"): 143.0,
     normalize_sku("SF 03"): 1347.0,
+    # Changed/new retail values only; no wholesale prices from the source file.
+    normalize_sku("Casual"): 2170.0,
+    normalize_sku("Universal"): 2842.0,
+    normalize_sku("MS 469"): 1918.0,
+    normalize_sku("Sharp SH"): 6811.0,
+    normalize_sku("GRAND SH"): 6185.0,
+    normalize_sku("MS Comb10"): 1904.0,
+    normalize_sku("MS6617"): 660.0,
+    normalize_sku("GSH10"): 1595.0,
+    normalize_sku("MS77"): 2144.0,
+    normalize_sku("800"): 4181.0,
+    normalize_sku("MS 505 F 23/32"): 1860.0,
+    normalize_sku("MS 505 Е 13/25"): 1944.0,
+    normalize_sku("MS 515"): 1705.0,
+    normalize_sku("MS 705"): 2270.0,
+    normalize_sku("402"): 3392.0,
+    normalize_sku("401"): 3119.0,
+    normalize_sku("301"): 3330.0,
+    normalize_sku("304"): 3614.0,
+    # Confirmed Yandex article aliases in price_check.py.
+    normalize_sku("MS301"): 3330.0,
+    normalize_sku("MS304"): 3614.0,
+    normalize_sku("MS402"): 3392.0,
+    normalize_sku("3500б"): 5173.0,
 }
 
 
