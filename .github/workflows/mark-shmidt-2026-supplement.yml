@@ -1,0 +1,30 @@
+name: Mark Shmidt 2026 encrypted supplementary statistics
+on:
+  push:
+    branches:
+      - reports/mark-shmidt-2026-readonly-20261223
+    paths:
+      - .github/workflows/mark-shmidt-2026-supplement.yml
+permissions:
+  contents: read
+jobs:
+  collect:
+    name: ${{ matrix.source }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [ya_reviews, ya_regions, oz_fbo]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests cryptography
+      - name: Fetch and encrypt aggregated quantities only
+        env:
+          OZON_CLIENT_ID: ${{ secrets.OZON_CLIENT_ID }}
+          OZON_API_KEY: ${{ secrets.OZON_API_KEY }}
+          YANDEX_MARKET_API_KEY: ${{ secrets.YANDEX_MARKET_API_KEY }}
+        run: python reporting/mark_shmidt_2026_readonly_supplement.py "${{ matrix.source }}"
